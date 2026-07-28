@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM metric-aware calibration 실행 결과 로그</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  pre { background:#0b0d11; border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; font-size:.85rem; }
+  .num { font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>metric-aware calibration 실행 — 채택됐지만 이유가 설계와 다르다</h1>
+  <div class="sub">2026-07-28 KST · 노트북 16 실행 (Colab · 커밋 <code>6f8072a</code> · 학습 30회 561s) · 설계서 04·06 v1.5</div>
+
+  <div class="panel">
+    <h2>판정 — 다섯 조건 전부 통과, (C) 채택</h2>
+    <p>Decision Box ㉙의 채택 조건은 <strong>실행 전에 등록</strong>돼 있었고, 판정 문장은 노트북의 코드가 만든다.
+    사람이 쓴 markdown 주장이 출력과 어긋난 사례가 노트북 15에 있었기 때문이다.</p>
+
+    <div class="decision">
+      <p style="margin:0"><strong>채택 대상 <code>bias_metric</code></strong> — 설비용량 정규화 공간의 단일 가산 보정,
+      창별 <code>b = +0.056 ~ +0.060</code>. 아홉 fold Δ 평균 <span class="num">+0.024522</span>, 최소 <span class="num">+0.017312</span>로
+      <strong>문턱(0.0036)의 6.81배</strong>. 부호 <strong>9/9</strong>, fold 내부 bootstrap <code>P(보정 &gt; 무보정)</code>이 전 fold에서 <strong>1.000</strong>.</p>
+    </div>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>조건</th><th>결과</th></tr></thead>
+      <tbody>
+        <tr><td>① Δ 부호가 아홉 fold 전부 양수</td><td><strong>통과</strong> — 9/9</td></tr>
+        <tr><td>② Δ 평균 &gt; 0.0036</td><td><strong>통과</strong> — 0.024522 (6.81배)</td></tr>
+        <tr><td>③ OOF 분할 민감도에서 판정 일치</td><td><strong>통과</strong> — 3블록 / 마지막 블록 모두 같은 판정</td></tr>
+        <tr><td>④ F0 재현 게이트 (1e-09)</td><td><strong>통과</strong> — 절대 차이 0</td></tr>
+        <tr><td>⑤ terms·프레임 경로 일치</td><td><strong>통과</strong> — 최대 차이 1.11e-16</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <h2>전제는 살아남았다</h2>
+    <p>M6를 고른 근거였던 "개선분이 FICR에서 나온다"는 <strong>RandomForest 시절의 관찰</strong>이었다(노트북 11에서 79.6%).
+    모델을 GBM으로 바꾼 뒤에도 성립하는지가 이 노트북의 전제 점검이었고, <code>lgbm_pooled</code>로 다시 재니
+    <strong>FICR 기여율 중앙값 99.4%</strong>에 아홉 fold 전부에서 FICR이 주도했다. 분해 항등식 오차는 1.11e-16.</p>
+    <p>오라클 상한도 먼저 쟀다 — 행마다 이상적인 밀기를 허용한 <strong>달성 불가능한 천장</strong>이며,
+    실제 밀기 폭(δ=0.0600) 기준 <span class="num">0.135270</span>으로 <strong>문턱의 37.58배</strong>다. 방향 자체에는 여지가 있었다.</p>
+
+    <h2>후보 성적</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>후보</th><th>Δ 평균</th><th>Δ 최소</th><th>부호</th><th>판정</th></tr></thead>
+      <tbody>
+        <tr><td><code>bias_metric</code></td><td class="num">+0.024522</td><td class="num">+0.017312</td><td>9/9</td><td><strong>우위 확정 · 채택</strong></td></tr>
+        <tr><td><code>binned_metric</code></td><td class="num">+0.024494</td><td class="num">+0.017446</td><td>9/9</td><td>우위 확정</td></tr>
+        <tr><td><code>affine_metric</code></td><td class="num">+0.022810</td><td class="num">+0.012618</td><td>9/9</td><td>우위 확정</td></tr>
+        <tr><td><code>bias_mae</code></td><td class="num">+0.019653</td><td class="num">+0.013777</td><td>9/9</td><td>우위 확정</td></tr>
+        <tr><td><code>isotonic</code></td><td class="num">+0.005624</td><td class="num">−0.011023</td><td>6/9</td><td>미확정 — 부호 흔들림</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p><strong>1위 선택은 사전 등록 규칙이 아니다.</strong> 1·2위 간격이 <span class="num">0.000028</span> —
+    문턱의 0.008배로 구분되지 않는다. 성적으로 고를 수 없으므로 <strong>파라미터가 1개인 쪽</strong>을 남겼다.</p>
+
+    <h2 style="color:var(--warn)">실행 후 관찰 ① — 채택된 <code>b</code>가 그리드 경계에 잘렸다</h2>
+    <div class="warn">
+      <p style="margin:0"><code>BIAS_GRID</code>는 <code>±0.060</code>인데 <code>bias_metric</code>의 <code>b</code>가
+      <strong>여섯 창 중 넷에서 정확히 +0.060</strong>이고 나머지 둘도 +0.056·+0.057이다.
+      <code>affine_metric</code>의 <code>b</code>도 넷이 경계다. <strong>최적점이 그리드 밖에 있다.</strong></p>
+    </div>
+    <p>이것이 7절 판정을 직접 건드렸다. "두 목적함수가 같은 <code>b</code>를 고른 창 1/6"의 그 하나(<code>W_2024</code>)는
+    목적함수가 같아서가 아니라 <strong>둘 다 상한에 잘려서</strong> 같아진 것이다. 그 창을 쓰는 F6에서
+    <code>bias_metric − bias_mae = 0.000000</code>이 나왔고, metric-aware <strong>순효과</strong>의 부호는 9/9가 아니라 8/9에 0이 하나다.</p>
+    <div class="decision">
+      <p style="margin:0"><strong>그리드를 넓히지 않고 그대로 판정했다.</strong> 그리드는 Decision Box ㉘이 결과 이전에 고정했고,
+      결과를 보고 넓히면 사전 등록이 무의미해지며 판정이 사후 조정의 산물이 된다. 대신
+      <strong>채택된 보정의 크기가 아직 제대로 측정되지 않았다</strong>는 사실을 남기고 재측정을 분리했다.</p>
+    </div>
+
+    <h2 style="color:var(--bad)">실행 후 관찰 ② — Δ의 80%는 계단 구조에서 오지 않았다</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>층</th><th>Δ 평균</th><th>무엇인가</th></tr></thead>
+      <tbody>
+        <tr><td><code>bias_mae</code> − <code>none</code></td><td class="num">+0.019653</td><td>계단을 <strong>모르는</strong> 목적함수가 가져간 몫 (80%)</td></tr>
+        <tr><td><code>bias_metric</code> − <code>bias_mae</code></td><td class="num">+0.004869</td><td>metric-aware의 순효과 — 문턱의 1.35배, <strong>그리드에 잘린 값</strong></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p><code>bias_mae</code>는 NMAE만 줄이므로 계단 경계를 전혀 모르는데,
+    <strong>여섯 창 전부에서 양수 <code>b</code>(+0.032~+0.060)를 골랐다.</strong>
+    즉 <code>lgbm_pooled</code>는 채점 대상 행에서 체계적으로 낮게 예측한다.</p>
+    <div class="bad">
+      <p style="margin:0"><strong>원인은 채점 규칙에 있다.</strong> <code>metrics.py</code>의 평가 행 필터는
+      <code>실측 ≥ 설비용량 × 10%</code>이고, F0에서 <strong>26,352행 중 14,531행(55%)</strong>만 채점된다.
+      모델은 전 구간에서 <code>E[y | x]</code>를 학습하는데 채점은 <code>y</code>가 큰 부분집합에서만 하므로,
+      그 부분집합에서 <strong>잔차 평균이 구조적으로 양수</strong>가 된다. 보정은 그것을 상수 하나로 되밀고 있다.</p>
+    </div>
+    <p>그렇다면 M6의 정확한 서사는 "metric-aware calibration이 통했다"가 아니라
+    <strong>"모델이 채점 대상 분포에 정렬돼 있지 않다는 것을 보정이 드러냈다"</strong>이다.
+    사후 보정은 증상을 상수로 덮는 처방이고, <strong>학습을 채점 대상 행에 정렬하는 것</strong>이 같은 것을 원인 쪽에서 고치는 처방이다.
+    누수가 아니다 — 설계서 06 2.2절이 금지하는 것은 <strong>평가 구간의 값으로 통계를 fit하는 것</strong>이지,
+    학습 구간 안에서 채점 규칙에 맞춰 표본을 고르는 것이 아니다.</p>
+
+    <h2>천장까지의 간격은 함수 형태 쪽에 있다</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>층</th><th><code>bias_metric</code></th><th>해석</th></tr></thead>
+      <tbody>
+        <tr><td>OOF fit Δ (실제 후보)</td><td class="num">0.024522</td><td>누수 없음</td></tr>
+        <tr><td>누수 fit Δ (진단 전용)</td><td class="num">0.025106</td><td>표본 밖 손실 <span class="num">0.000584</span> — <strong>fit 방법에는 남은 것이 거의 없다</strong></td></tr>
+        <tr><td>오라클 상한 Δ</td><td class="num">0.135270</td><td>함수 형태 손실 <span class="num">0.110164</span> — <strong>거리가 사실상 전부 여기</strong></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>OOF fit이 누수 fit의 <strong>98%</strong>를 가져왔다. 그런데 그 거리를 곧바로 더 유연한 보정으로 좁히지 않는다 —
+    관찰 ②가 조건을 붙였기 때문이다. 거리의 얼마가 <strong>채점 대상 분포 불일치</strong>로 설명되는지를 먼저 봐야 한다.</p>
+    <p>밴드 이동도 같은 방향을 가리킨다. 총 <strong>32,894행이 이동</strong>했는데 순증은 <strong>2,260행(이동의 6.9%)</strong>이다.
+    노트북 12의 S1→S2 제출 비교(이동의 11.6%)보다 낮다 — 보정이 신호와 잡음을 함께 밀고 있다.</p>
+
+    <h2>이번 작업에서 한 것</h2>
+    <ul>
+      <li><strong>노트북 16 실행본 반영</strong> — <code>PINNED_COMMIT</code>에 이 실행이 실제로 쓴 <code>6f8072a</code>를 박았다.
+        0절 출력이 <code>PINNED_COMMIT 미지정</code>인 것은 <strong>보고 → 기록</strong> 순서의 흔적이며 노트북에 그렇게 적었다</li>
+      <li><strong>Decision Box ㉙에 채택 결과</strong>와 <strong>10-2절 실행 후 관찰 2건</strong> 기록. 조건표는 바꾸지 않았다</li>
+      <li><code>pending_execution.txt</code>에서 16번 줄 제거 — 등록제는 양방향이라 실행 후 남아 있으면 검사가 실패한다</li>
+      <li><strong>설계서 04</strong> 7.1절 M6 완료 · <strong>M7(채점 대상 정렬 학습) 신설</strong>해 M4·M5보다 앞에 둠 · 결정 이력 3행</li>
+      <li><strong>설계서 06 v1.5</strong> — 5.4절 판정표에 보정 6행(순효과 행 포함) · <strong>5.5절 평가 행 필터 경고 신설</strong> · 자가 점검 1행</li>
+    </ul>
+
+    <h2>검증</h2>
+    <ul>
+      <li>노트북 무결성 <strong>17개 통과</strong> — 16번이 "실행됨"으로 인식되고 <code>missing_execution</code> 0</li>
+      <li>노트북 안의 게이트: F0 재현 <strong>절대 차이 0</strong> · terms↔프레임 경로 <strong>1.11e-16</strong> · OOF 분할 겹침 행 <strong>0</strong></li>
+      <li>이 작업은 <strong>코드를 고치지 않았다</strong> — <code>src/</code> 변경 0. 노트북 출력과 문서만 반영했다</li>
+    </ul>
+
+    <h2>다음</h2>
+    <div class="warn">
+      <p style="margin:0"><strong>GitHub 계정이 정지되어 push·PR을 쓸 수 없다.</strong> 복구 요청 회신을 기다리는 동안
+      로컬 브랜치에서 작업하고 <strong>로컬 <code>main</code>에 squash로 반영</strong>한다. 원격 반영은 계정이 풀린 뒤 일괄로 한다.</p>
+    </div>
+    <ul>
+      <li><strong>M7 — 채점 대상 정렬 학습.</strong> 학습을 <code>실측 ≥ 설비용량 × 10%</code> 행에 정렬했을 때
+        보정 없이 같은 몫을 가져오는지 아홉 fold에서 확인한다. 가져오면 보정은 그 위에서 다시 재야 한다</li>
+      <li><strong>그리드 확장 재측정</strong> — 경계에 잘린 <code>b</code>를 풀어 metric-aware 순효과를 제대로 잰다.
+        F6의 <code>0.000000</code>이 그리드 산물인지 실제인지 가른다</li>
+      <li>제출은 하지 않는다 — 남은 3회를 후보마다 쓰면 설계서 06 5.4절이 경계하는 리더보드 자동 선택에 걸린다</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
