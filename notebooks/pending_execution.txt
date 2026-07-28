@@ -9,5 +9,3 @@
 # 신호다.
 #
 # 형식: <파일명>  # <왜 실행 전 상태로 머지하는가>
-
-16_metric_aware_calibration_lab.ipynb  # M6 calibration 랩 — 학습 30회로 로컬(22코어) 실행 예정
