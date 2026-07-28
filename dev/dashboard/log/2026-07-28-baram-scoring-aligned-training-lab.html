@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM 채점 대상 정렬 학습 랩 (M7) 작성 로그</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  pre { background:#0b0d11; border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; font-size:.85rem; }
+  .num { font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>M7 정렬 학습 랩 작성 — 보정을 이기려면 두 배를 가져와야 한다</h1>
+  <div class="sub">2026-07-28 KST · 커밋 <code>e670d63</code> <code>7500e2b</code> <code>0dfc94d</code> <code>7053c00</code> · 로컬 <code>main</code> 반영 완료 · <strong>노트북 17은 실행 대기</strong></div>
+
+  <div class="panel">
+    <h2>이 작업이 만든 것</h2>
+    <p>노트북 16 10-2절이 남긴 관찰 — <em>모델이 채점 대상 분포에 정렬돼 있지 않다는 것을 보정이 드러냈다</em> —
+    을 실험으로 옮겼다. 학습 손실에서 <strong>채점되지 않는 행의 가중을 낮추면</strong> 어떻게 되는지를 아홉 fold에서 묻는다.</p>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>질문</th><th>비교</th></tr></thead>
+      <tbody>
+        <tr><td>1. 정렬이 <strong>보정 없이</strong> 같은 몫을 가져오는가</td><td><code>C1 = A+none - full+none</code></td></tr>
+        <tr><td>2. 정렬 후에도 <code>bias_metric</code>이 값을 하는가</td><td><code>C2 = A+bias - A+none</code></td></tr>
+        <tr><td>3. 채점되지 않는 저출력 구간을 얼마나 망가뜨리는가</td><td>진단 4 (반사실 채점) - <strong>판정하지 않고 기록만</strong></td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <h2 style="color:var(--warn)">항등식이 요구 수준을 정한다</h2>
+    <div class="warn">
+      <p style="margin:0">fold별로 <strong>정확히</strong> 성립하는 항등식이 하나 있다 - <code>C3(A) = C1 + C2 - C5</code>.
+      <code>C5</code>는 M6가 잰 보정의 몫으로 <span class="num">+0.024522</span>였다. 따라서 파이프라인을 실제로 바꾸려면
+      <strong><code>C1 + C2 &gt; 0.0281</code></strong>이어야 한다. 정렬 단독으로 문턱(0.0036)을 넘는 것과는 급이 다른 요구다.</p>
+    </div>
+    <p>그래서 가장 그럴듯한 결말은 <strong>"정렬이 보정의 몫을 흡수한다"</strong>(<code>C1</code> 크고 <code>C2</code> 작고 <code>C3</code>가 0 근처)이고,
+    <strong>그건 실패가 아니라 질문 1·2의 답이다.</strong> 이 때문에 판정을 둘로 갈랐다 -
+    <strong>㉜(과학 판정)</strong>은 세 질문에 답하되 <em>"이 상자의 결과가 무엇이든 작업 모델은 바뀌지 않는다"</em>를 못 박았고,
+    <strong>㉝(운영 전환)</strong>만이 파이프라인을 건드릴 수 있다.</p>
+
+    <h2>arm - 메커니즘 하나, 사전 등록 3점</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>arm</th><th><code>unscored_weight</code></th><th>뜻</th><th>자유 파라미터</th></tr></thead>
+      <tbody>
+        <tr><td><code>full</code></td><td class="num">1.0</td><td>통제군. <code>sample_weight</code>를 아예 넘기지 않는다</td><td>0</td></tr>
+        <tr><td><code>A</code></td><td class="num">0.0</td><td>정렬. 비채점 행이 잎 값과 split gain에 기여하지 않는다</td><td>0</td></tr>
+        <tr><td><code>B</code></td><td class="num">0.25</td><td>가중. A가 만드는 이동량의 62~65%</td><td>1</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="decision">
+      <p style="margin:0"><strong>행을 지우지 않고 가중을 0으로 둔다.</strong> <code>LIGHTGBM_PARAMS</code>의
+      <code>min_child_samples</code>는 잎당 <strong>행 개수</strong>이고 <code>subsample</code>은 <strong>행 비율</strong>이라
+      둘 다 <code>sample_weight</code>를 보지 않는다. 행을 지우면 학습 표본이 37~45% 줄면서 유효 정규화 강도가 함께 바뀌고,
+      그러면 fold Δ가 "정렬 효과"인지 "표본이 줄어 과적합이 덜해진 것"인지 <strong>구분할 수 없다.</strong>
+      노트북 2절이 창마다 arm 간 <code>train_rows</code>가 같은지 직접 검사한다.</p>
+    </div>
+    <p><strong>L1 목적함수를 명시적으로 기각했다.</strong> <code>objective="l1"</code>은 NMAE와 결이 맞아 매력적이지만
+    arm에 넣으면 표본 가중과 손실 함수를 동시에 바꾸게 되고, 그러면 세 질문 중 어느 것에도 답하지 못한다.
+    하이퍼파라미터도 arm별로 손대지 않는다 - 정렬이 유효 표본 크기를 바꾸므로 <code>min_child_samples</code>를
+    같이 만지고 싶어지지만, 그러면 arm이 2차원이 되고 fold 성적을 보고 고르는 순간 그 fold가 학습셋이 된다.</p>
+
+    <h2>A와 B를 동급으로 두는 결정을 규율한다</h2>
+    <p>주 후보를 하나로 정하지 않고 <strong>둘 다 두고 나은 쪽을 채택</strong>하기로 했다.
+    그 절차는 둘이 실제로 같아도 기대값을 <code>0.564 x sigma</code>만큼 올리는 <strong>max-of-2 선택 편향</strong>을 가진다.
+    그래서 셋을 결과 이전에 고정했다.</p>
+    <ul>
+      <li><strong>시드 잡음 바닥 측정</strong> - 창 3 x arm 2 x 시드 3. <code>0.0036</code>은 노트북 13이 잰
+        <strong>fold 간</strong> 변동이지 <strong>시드 간</strong> 변동이 아니다. 시드만 바꿔도 그만큼 움직이면 어떤 Δ도 신호가 아니다</li>
+      <li><strong>arm 선택 규칙</strong> - 둘 다 게이트를 통과하면 간격이 <code>0.0036</code>을 넘고 fold 부호가 전부 일치할 때만 큰 쪽,
+        아니면 <strong>자유 파라미터가 0개인 <code>A</code></strong>. (<code>A</code>의 <code>w=0</code>은 정의에서 따라 나오지만 <code>B</code>의 <code>w=0.25</code>는 우리가 고른 값이다)</li>
+      <li><strong>㉝ 조건 ④</strong> - <code>C3</code> 평균이 <code>0.564 x sigma_seed</code>를 넘어야 (C)로 간다. 미달이면 (B) 후보 등록에 머문다</li>
+    </ul>
+
+    <h2>진단 넷 - 하나는 강등, 하나는 서사를 뒤집을 수 있다</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>진단</th><th>무엇을 보는가</th><th>지위</th></tr></thead>
+      <tbody>
+        <tr><td>1. 채점/비채점 잔차</td><td>채점 행 잔차 평균이 양수인가</td><td><strong>회계로 강등</strong></td></tr>
+        <tr><td>1-b. 예측 수준별 잔차 곡선</td><td>기울기 - 절단이면 감소, 압축이면 증가</td><td>분리 신호 (관찰)</td></tr>
+        <tr><td>3. 정렬 후 <code>bias_mae</code> 재fit</td><td><code>b</code>가 0 근처로 내려오는가</td><td><strong>핵심 진단</strong> (관찰)</td></tr>
+        <tr><td>4. 반사실 채점</td><td>비채점 구간 NMAE, 전 행 채점 시 점수</td><td>기록 (판정 안 함)</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="bad">
+      <p style="margin:0"><strong>진단 1은 증거가 아니다.</strong> 채점 집합 <code>{y ≥ 0.1}</code>은 <code>y</code>의 상단 집합이고
+      수축된 예측기는 잔차가 <code>y</code>와 양의 상관을 가지므로, <code>E[y - p | y ≥ 0.1] &gt; 0</code>은
+      <strong>평가 행 필터를 전혀 모르는 어떤 불완전 회귀에서도</strong> 성립한다. 거의 정리에 가깝다.
+      그래서 이 표에서 양수를 확인하는 것은 우리가 아는 것을 다시 적는 것일 뿐이다.</p>
+    </div>
+    <p>절단 성분과 압축 성분은 <strong>부호가 같고 기울기만 반대</strong>다. 그래서 진단 1-b의 곡선 <strong>모양</strong>이 유일한 분리 신호이며,
+    <code>tests/test_calibration.py</code>가 두 성분을 심은 합성 데이터에서 기울기가 실제로 갈리는지(단조 증가 vs 단조 감소)를 지킨다.</p>
+    <div class="warn">
+      <p style="margin:0"><strong>진단 3이 서사를 뒤집을 수 있다.</strong> <code>bias_mae</code>는 계단을 모르는 목적함수인데
+      노트북 16에서 여섯 창 전부 양수 <code>b</code>를 골랐고 그것이 "채점 행에서 낮게 예측한다"의 근거였다.
+      정렬 뒤에도 <code>b</code>가 남으면 <strong>원인이 평가 행 필터가 아니라는 뜻</strong>이므로 서사를 다시 써야 한다.
+      노트북이 <code>|b_A| / |b_full|</code>를 계산해 흡수/부분/잔존을 직접 출력한다.</p>
+    </div>
+
+    <h2>코드 변경</h2>
+    <ul>
+      <li><strong><code>e670d63</code></strong> - 채점 필터를 <code>EVALUATION_RATIO</code> 한 상수로 모았다.
+        M7이 같은 필터를 <strong>학습 표본 정렬 기준</strong>으로도 쓰므로 채점 쪽과 학습 쪽이 갈리면
+        "학습을 채점 대상에 맞췄다"는 주장 자체가 검증 불가능해진다. 값은 안 바뀐다 (설비용량 셋 전부 부동소수점 수준 동일)</li>
+      <li><strong><code>7500e2b</code></strong> - <code>run_window_pooled(unscored_weight=)</code> 정렬 경로와
+        <code>residual_by_prediction()</code> 진단 함수. 테스트 16개 추가</li>
+      <li><strong><code>0dfc94d</code></strong> - 노트북 17 (45셀, 그림 6장)</li>
+      <li><strong><code>7053c00</code></strong> - 로컬 실행 전용 전환. Drive 마운트·git clone·apt 폰트 설치 120줄 제거,
+        <code>PINNED_COMMIT</code> 폐지하고 환경 셀이 git HEAD를 직접 찍게 했다 - 사람이 SHA를 옮겨 적는 단계가 사라져
+        출력과 코드가 어긋날 수 없다</li>
+    </ul>
+
+    <h2>검증</h2>
+    <ul>
+      <li><code>python -m pytest -q</code> <strong>342 passed</strong> (기준선 326 + 신규 16)</li>
+      <li><code>python scripts/check_notebook_integrity.py</code> <strong>18개 통과</strong> (실행 대기 1개)</li>
+      <li>pyflakes로 노트북 코드 셀 1,244줄 정적 점검 - 미정의 이름 0건</li>
+      <li>학습 없는 앞 세 셀(버전 점검·환경·데이터 로드)만 실행 - 로컬 버전이 고정본과 <strong>정확히 일치</strong>
+        (numpy 1.26.4 / pandas 3.0.3 / sklearn 1.9.0 / lightgbm 4.7.0), OOF 겹침 행 <strong>0</strong></li>
+    </ul>
+    <div class="warn">
+      <p style="margin:0"><strong>GitHub 계정이 정지되어 push·PR을 쓸 수 없다.</strong> 이번 작업은 <strong>로컬 <code>main</code>에서 직접</strong> 진행했고,
+      앞선 브랜치는 <code>git merge --ff-only</code>로 반영해 커밋 분할을 뭉개지 않았다. 원격 반영은 계정이 풀린 뒤 일괄로 한다.</p>
+    </div>
+
+    <h2>다음</h2>
+    <ul>
+      <li><strong>노트북 17 로컬 실행</strong> - 소유자가 직접. 85회 학습(outer 18 + RF 1 + inner OOF 54 + 시드 블록 12),
+        2코어 기준 약 30분이며 로컬 22코어에서는 그보다 짧다</li>
+      <li>실행 결과를 받으면 Decision Box ㉜·㉝ 출력을 <strong>설계서 04 7.1절·06 5.5절</strong>에 옮기고
+        <code>pending_execution.txt</code>에서 17번 줄을 지운다. <strong>판정 문장을 사람이 다시 쓰지 않는다</strong></li>
+      <li>그 결과에 따라 다음 작업(M8)을 설계한다. 흡수로 나오면 <strong>그리드 확장 재측정</strong>이,
+        잔존으로 나오면 <strong>압축 성분을 겨냥한 실험</strong>이 후보다</li>
+      <li>제출은 하지 않는다 - 남은 3회는 M6·M7 결과를 합쳐 따로 판정한다</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
