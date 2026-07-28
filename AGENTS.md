@@ -11,11 +11,19 @@
 3. 한 작업만 수행하고 아래 필수 검증을 실행합니다.
 4. 관련 파일만 stage하고 한국어 커밋을 작성합니다.
 5. 브랜치를 push하고 PR을 만듭니다.
-6. 필수 gate 통과 후 GitHub native squash auto-merge를 사용합니다.
+6. **PR 생성까지가 에이전트 범위입니다.** 머지하지 않고 PR 링크를 보고합니다.
 7. 프로젝트 대시보드를 갱신하고 한 작업 완료 후 멈춰 보고합니다.
 
 `main` 직접 push와 강제 push는 금지합니다. 현재 solo 모드는 required review가
 0이지만 PR, CI와 최종 diff 확인을 생략하지 않습니다.
+
+> **⚠️ 2026-07-28 정책 변경 — 에이전트 머지 금지**
+> `mygithub05253` GitHub 계정 정지(사유 미명시)를 계기로, 자동화 남용으로 오인될
+> 소지를 선제 제거했습니다. 종전 6번 항목이던 "필수 gate 통과 후 GitHub native
+> squash auto-merge"는 **폐기**합니다. **에이전트는 어떤 경우에도 머지하지
+> 않습니다** — `gh pr merge`는 `--auto`·`--admin`·`--squash` 포함 전부 금지입니다.
+> 필수 gate 통과를 확인한 뒤 소유자가 GitHub 웹에서 **Squash and Merge**로 직접
+> 수행합니다. CI 워크플로는 유지하고, `dependabot.yml`(봇 PR 자동 생성)은 제거했습니다.
 
 ## 이름 규칙
 
