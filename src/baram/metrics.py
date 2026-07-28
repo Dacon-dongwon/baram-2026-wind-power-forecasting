@@ -11,6 +11,15 @@ CAPACITY_KWH = {
   "kpx_group_3": 21000,
 }
 
+# 채점 대상 필터. 공식 산식은 **모든 행을 채점하지 않는다** — 실제값이 설비용량의 10%
+# 미만인 시각은 빠진다(F0에서 26,352행 중 14,531행만 남는다).
+#
+# 이 값을 상수로 올린 이유는 설계서 06 5.5절 때문이다. 이 필터는 채점 규칙일 뿐 아니라
+# **학습 표본을 정렬하는 기준**이기도 하며(M7), 채점 쪽과 학습 쪽이 조용히 갈리면
+# "학습을 채점 대상에 맞췄다"는 주장 자체가 무너진다. `calibration.py`·`folds.py`·`gbm.py`가
+# 전부 이 상수를 import하므로 값이 갈릴 수 없다.
+EVALUATION_RATIO = 0.10
+
 
 def metric(answer_df, pred_df):
   """공식 노트북의 total_score, 1-NMAE, FICR 계산을 재현한다."""
@@ -23,7 +32,7 @@ def metric(answer_df, pred_df):
       forecast = pred_df[col].to_numpy(dtype=float)
       capacity = CAPACITY_KWH[col]
 
-      valid = actual >= capacity * 0.10
+      valid = actual >= capacity * EVALUATION_RATIO
 
       actual = actual[valid]
       forecast = forecast[valid]
@@ -76,7 +85,7 @@ def metric_over(answer_df, pred_df, columns):
       forecast = pred_df[col].to_numpy(dtype=float)
       capacity = CAPACITY_KWH[col]
 
-      valid = actual >= capacity * 0.10
+      valid = actual >= capacity * EVALUATION_RATIO
 
       actual = actual[valid]
       forecast = forecast[valid]
@@ -106,4 +115,4 @@ def metric_over(answer_df, pred_df, columns):
   return total_score, one_minus_nmae, ficr
 
 
-__all__ = ["CAPACITY_KWH", "TARGET_COLS", "metric", "metric_over"]
+__all__ = ["CAPACITY_KWH", "EVALUATION_RATIO", "TARGET_COLS", "metric", "metric_over"]

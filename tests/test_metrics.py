@@ -5,7 +5,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from baram.metrics import CAPACITY_KWH, TARGET_COLS, metric
+from baram.metrics import CAPACITY_KWH, EVALUATION_RATIO, TARGET_COLS, metric
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -87,3 +87,34 @@ def testMetricRequiresAllTargetColumns():
 
   with np.testing.assert_raises(KeyError):
     metric(answer_df, missing_pred_df)
+
+
+def testEvaluationRatioActuallyDrivesTheOfficialScoringFilter():
+  """상수를 올려만 두고 산식이 여전히 0.10을 직접 쓰면, 학습 정렬과 채점이 조용히 갈린다.
+
+  상수를 흔들었을 때 채점 대상이 실제로 바뀌는지 본다 — 상수와 산식이 이어져 있다는
+  것을 주장이 아니라 출력으로 만든다 (설계서 06 5.5절, M7).
+  """
+  from baram import metrics as metricsModule
+
+  answer = pd.DataFrame({column: [0.05, 0.5, 0.9] for column in TARGET_COLS})
+  prediction = answer.copy()
+  for column in TARGET_COLS:
+    capacity = CAPACITY_KWH[column]
+    answer[column] = answer[column] * capacity
+    # 첫 행만 크게 틀린 예측. 그 행이 채점되는지에 따라 점수가 달라진다.
+    prediction[column] = answer[column].to_numpy() + np.array([0.30 * capacity, 0.0, 0.0])
+
+  assert EVALUATION_RATIO == 0.10
+  scoredOut = metric(answer, prediction)[0]
+
+  original = metricsModule.EVALUATION_RATIO
+  try:
+    metricsModule.EVALUATION_RATIO = 0.01
+    scoredIn = metric(answer, prediction)[0]
+  finally:
+    metricsModule.EVALUATION_RATIO = original
+
+  # 문턱을 내리면 틀린 첫 행이 채점 대상으로 들어와 점수가 떨어져야 한다.
+  assert scoredIn < scoredOut
+  assert metric(answer, prediction)[0] == scoredOut

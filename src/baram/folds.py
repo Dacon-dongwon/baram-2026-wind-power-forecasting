@@ -17,6 +17,7 @@ import pandas as pd
 
 from baram.baseline import OFFICIAL_RF_PARAMS
 from baram.metrics import CAPACITY_KWH
+from baram.metrics import EVALUATION_RATIO
 from baram.metrics import TARGET_COLS
 from baram.metrics import metric_over
 
@@ -106,7 +107,7 @@ def scoreable_targets(labels, fold_name):
   return [
     target
     for target in TARGET_COLS
-    if target in trainable and int((valid[target] >= CAPACITY_KWH[target] * 0.10).sum()) > 0
+    if target in trainable and int((valid[target] >= CAPACITY_KWH[target] * EVALUATION_RATIO).sum()) > 0
   ]
 
 
@@ -307,7 +308,7 @@ def group_error_terms(labels, predictions, fold_name, columns=None):
   for column in columns:
     actual = labels.loc[index, column].to_numpy(dtype=float)
     forecast = predictions.loc[index, column].to_numpy(dtype=float)
-    keep = actual >= CAPACITY_KWH[column] * 0.10
+    keep = actual >= CAPACITY_KWH[column] * EVALUATION_RATIO
     terms[column] = (np.abs(forecast[keep] - actual[keep]) / CAPACITY_KWH[column], actual[keep])
   return terms
 
