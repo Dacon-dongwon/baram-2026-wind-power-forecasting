@@ -30,12 +30,14 @@ from baram.calibration import nmae_normalized
 from baram.calibration import normalized_terms
 from baram.calibration import oracle_row_bound
 from baram.calibration import price_band
+from baram.calibration import residual_by_prediction
 from baram.calibration import score_normalized
 from baram.feature_config import get_feature_set
 from baram.folds import group_error_terms
 from baram.folds import total_from_terms
 from baram.gbm import run_window_pooled
 from baram.metrics import CAPACITY_KWH
+from baram.metrics import EVALUATION_RATIO
 from baram.metrics import TARGET_COLS
 from baram.metrics import metric_over
 
@@ -579,3 +581,111 @@ def testRunWindowPooledAcceptsTimestampBoundsFromOofBlocks(monkeypatch):
   ]
   assert len(run.predictions) == len(predictRows)
   assert run.predictions.notna().all().all()
+
+
+# --------------------------------------------------------------------------------------
+# 8. 비채점 행 경로와 예측 수준별 잔차 (M7 진단)
+# --------------------------------------------------------------------------------------
+
+
+def makeTruncatedFrames(seed=5):
+  """채점 대상과 비채점 행이 **둘 다** 있는 짝. `makeFrames`는 전부 채점 대상이다."""
+  generator = np.random.default_rng(seed)
+  times = pd.date_range(START, periods=HOURS, freq="h")
+  labels = pd.DataFrame({"kst_dtm": times})
+  predictions = pd.DataFrame(index=labels.index)
+  for column in TARGET_COLS:
+    capacity = CAPACITY_KWH[column]
+    actual = generator.uniform(0.0, 0.6, size=HOURS)
+    noise = generator.uniform(-0.10, 0.10, size=HOURS)
+    labels[column] = actual * capacity
+    predictions[column] = np.clip(actual + noise, 0.0, 1.0) * capacity
+  return labels, predictions
+
+
+def testCalibrationReusesTheMetricEvaluationRatioInsteadOfItsOwn():
+  """상수가 갈리면 "학습을 채점 대상에 정렬했다"는 주장을 검증할 수 없다 (설계서 06 5.5절)."""
+  from baram import calibration as calibrationModule
+
+  assert calibrationModule.EVALUATION_RATIO is EVALUATION_RATIO
+  assert EVALUATION_RATIO == 0.10
+
+
+def testNormalizedTermsDropsUnscoredRowsByDefault():
+  labels, predictions = makeTruncatedFrames()
+  terms = normalized_terms(labels, predictions, labels.index, TARGET_COLS)
+
+  for column, (_, actual) in terms.items():
+    assert actual.size > 0
+    assert (actual >= EVALUATION_RATIO).all()
+    assert actual.size < HOURS
+
+
+def testNormalizedTermsScoredOnlyFalseKeepsEveryFiniteRow():
+  labels, predictions = makeTruncatedFrames()
+  terms = normalized_terms(
+    labels, predictions, labels.index, TARGET_COLS, scored_only=False
+  )
+
+  for column, (_, actual) in terms.items():
+    assert actual.size == HOURS
+    assert (actual < EVALUATION_RATIO).any()
+
+
+def testNormalizedTermsAllRowsPathDropsMissingPredictions():
+  labels, predictions = makeTruncatedFrames()
+  predictions.loc[predictions.index[:5], TARGET_COLS[0]] = np.nan
+  terms = normalized_terms(
+    labels, predictions, labels.index, TARGET_COLS, scored_only=False
+  )
+
+  assert terms[TARGET_COLS[0]][0].size == HOURS - 5
+  assert np.isfinite(terms[TARGET_COLS[0]][0]).all()
+
+
+def testResidualByPredictionSplitsRowsAndAccountsForTheWholeBias():
+  terms = makeTerms(bias=-0.05)
+  frame = residual_by_prediction(terms, bins=5)
+
+  assert len(frame) == 5
+  assert int(frame["행 수"].sum()) == sum(pair[0].size for pair in terms.values())
+  assert frame["행 비중"].sum() == pytest.approx(1.0, abs=1e-12)
+  # 분위별 기여를 다 더하면 전체 잔차 평균이 된다 — 회계가 맞아야 곡선을 읽을 수 있다.
+  assert frame["기여율"].sum() == pytest.approx(1.0, abs=1e-9)
+
+
+def testResidualByPredictionSurvivesPredictionsPiledAtZero():
+  """예측이 0에서 clip되면 값 기준 분위 경계는 빈 구간을 만든다. 순위 기준이라 살아남는다."""
+  labels, predictions = makeTruncatedFrames(seed=9)
+  for column in TARGET_COLS:
+    predictions.loc[predictions.index[: HOURS // 2], column] = 0.0
+  terms = normalized_terms(
+    labels, predictions, labels.index, TARGET_COLS, scored_only=False
+  )
+  frame = residual_by_prediction(terms, bins=10)
+
+  assert len(frame) == 10
+  assert (frame["행 수"] > 0).all()
+  assert frame["E[y-p̂]"].notna().all()
+
+
+def testResidualByPredictionSeparatesTruncationFromShrinkageBySlope():
+  """이 진단의 존재 이유 — 두 성분은 부호가 같고 `p̂`에 대한 기울기만 반대다."""
+  generator = np.random.default_rng(21)
+  actual = generator.uniform(0.0, 1.0, size=8000)
+
+  # 수축: 예측이 평균 쪽으로 당겨진다. 잔차는 `p̂`가 오를수록 커진다.
+  shrunk = 0.6 * actual + 0.4 * actual.mean()
+  shrinkage = residual_by_prediction({"g": (shrunk, actual)}, bins=5)
+  assert shrinkage["E[y-p̂]"].is_monotonic_increasing
+
+  # 절단: 예측은 정확한데 채점이 `y` 상단에서만 일어난다. 잔차는 `p̂`가 오를수록 작아진다.
+  unbiased = actual + generator.normal(0.0, 0.15, size=actual.size)
+  scored = actual >= EVALUATION_RATIO
+  truncation = residual_by_prediction({"g": (unbiased[scored], actual[scored])}, bins=5)
+  assert truncation["E[y-p̂]"].is_monotonic_decreasing
+
+
+def testResidualByPredictionRejectsTooFewRowsForRequestedBins():
+  with pytest.raises(ValueError, match="분위로 나눌 수 없습니다"):
+    residual_by_prediction({"g": (np.array([0.2, 0.3]), np.array([0.25, 0.35]))}, bins=5)

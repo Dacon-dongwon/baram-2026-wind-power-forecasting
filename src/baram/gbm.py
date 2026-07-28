@@ -20,6 +20,7 @@ from baram.folds import TRAIN_WINDOWS
 from baram.folds import label_mask
 from baram.folds import weather_slice
 from baram.metrics import CAPACITY_KWH
+from baram.metrics import EVALUATION_RATIO
 from baram.metrics import TARGET_COLS
 
 
@@ -74,6 +75,9 @@ class PooledRun:
   feature_count: int
   trained_targets: tuple
   train_rows: int
+  # 아래 둘은 M7이 추가했다. 기본값이 있어야 기존 위치 인자 생성이 깨지지 않는다.
+  scored_train_rows: int = 0
+  unscored_weight: float = 1.0
 
 
 def _shared_feature_columns(pipeline):
@@ -115,6 +119,7 @@ def run_window_pooled(
   turbine_locations=None,
   make_estimator=None,
   train_bounds=None,
+  unscored_weight=1.0,
 ):
   """세 그룹을 한 모델로 학습한다 (설계서 04 M3).
 
@@ -129,6 +134,28 @@ def run_window_pooled(
   M6 calibration이 학습 창 **내부**의 하위 구간으로 OOF를 만들어야 하는데, 그 구간들을
   `TRAIN_WINDOWS`에 등록하면 fold 정의가 파생 구간으로 오염된다 — 창 정의는 계약이므로
   건드리지 않고 호출 시점에만 넘긴다. `window_name`은 그때 표시용 이름이 된다.
+
+  **`unscored_weight`가 설계서 04 M7의 채점 대상 정렬이다.** 공식 산식은 실측이 설비용량의
+  10% 이상인 행만 채점하는데(`metrics.EVALUATION_RATIO`) 모델은 전 구간에서 조건부 평균을
+  학습하므로, 채점되는 부분집합에서 잔차 평균이 구조적으로 양수가 된다. 라벨을 이미
+  capacity factor로 맞춰 두었으므로 그 필터는 정규화 공간에서 `y_cf >= EVALUATION_RATIO`와
+  **정확히 같은 집합**이다 — 채점 쪽과 학습 쪽이 같은 상수를 쓴다는 것을 테스트가 지킨다.
+
+  | 값 | arm | 뜻 |
+  |----|-----|-----|
+  | `1.0` | 통제군 | `sample_weight`를 넘기지 않는다. 현행 경로와 결과가 같아야 한다 |
+  | `0.0` | 정렬 | 비채점 행의 가중이 0 — 잎 값과 split gain이 채점 행만 본다 |
+  | `0 < w < 1` | 가중 | 비채점 행을 남기되 영향력을 `w`로 줄인다 |
+
+  **행을 지우지 않고 가중을 0으로 두는 것이 중요하다.** `LIGHTGBM_PARAMS`의
+  `min_child_samples`는 잎당 **행 개수**이고 `subsample`은 **행 비율**이라 둘 다
+  `sample_weight`를 보지 않는다. 행을 지우면 학습 표본이 37~45% 줄면서 유효 정규화 강도가
+  함께 바뀌고, 그러면 fold Δ가 "정렬 효과"인지 "표본이 줄어 과적합이 덜해진 것"인지
+  구분할 수 없다. 가중 0은 트리를 키우는 제약을 통제군과 같게 두므로 **arm 간 차이가
+  `sample_weight` 하나로 남는다.**
+
+  누수가 아니다 — 학습 구간의 실측은 이미 알고 있고, 예측은 여전히 전 행에 대해 낸다.
+  금지되는 것은 **평가 구간의 값으로** 통계를 fit하는 것이다 (설계서 06 2.2·5.5절).
   """
   from sklearn.impute import SimpleImputer
 
@@ -183,9 +210,26 @@ def run_window_pooled(
     names=["target", "row"],
   )
   keep = stacked_labels.notna().to_numpy()
+  kept_labels = stacked_labels.to_numpy()[keep]
+
+  # 채점 대상 마스크. 라벨이 capacity factor이므로 `실측 >= 설비용량 x 0.10`과 동치다.
+  scored = kept_labels >= EVALUATION_RATIO
 
   model = make_estimator()
-  model.fit(stacked.loc[keep], stacked_labels.to_numpy()[keep])
+  if unscored_weight == 1.0:
+    # 통제군은 `sample_weight`를 아예 넘기지 않는다. 전량 1을 넘기는 것과 수치가 같더라도,
+    # 넘기지 않는 쪽만이 노트북 15·16이 돈 그 경로와 같다고 말할 수 있다.
+    model.fit(stacked.loc[keep], kept_labels)
+  else:
+    if not 0.0 <= unscored_weight < 1.0:
+      raise ValueError(f"unscored_weight는 [0, 1] 구간이어야 합니다 (받은 값 {unscored_weight})")
+    if not scored.any():
+      raise ValueError(f"{window_name} 학습 창에 채점 대상 행이 없어 정렬 학습을 할 수 없습니다")
+    model.fit(
+      stacked.loc[keep],
+      kept_labels,
+      sample_weight=np.where(scored, 1.0, unscored_weight),
+    )
 
   predictions = pd.DataFrame(index=labels.loc[predict_mask].index)
   for target in TARGET_COLS:
@@ -199,6 +243,8 @@ def run_window_pooled(
     feature_count=len(feature_columns) + 1,
     trained_targets=tuple(trained),
     train_rows=int(keep.sum()),
+    scored_train_rows=int(scored.sum()),
+    unscored_weight=float(unscored_weight),
   )
 
 

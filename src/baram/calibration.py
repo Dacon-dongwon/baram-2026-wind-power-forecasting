@@ -32,6 +32,7 @@ from baram.folds import FOLDS
 from baram.folds import label_mask
 from baram.folds import scoreable_targets
 from baram.metrics import CAPACITY_KWH
+from baram.metrics import EVALUATION_RATIO
 from baram.metrics import TARGET_COLS
 
 
@@ -39,7 +40,8 @@ from baram.metrics import TARGET_COLS
 # 두 구현이 같은 점수를 낸다는 것은 `tests/test_calibration.py`가 지킨다.
 FICR_TIER_EDGES = (0.06, 0.08)
 FICR_TIER_PRICES = (4.0, 3.0)
-EVALUATION_RATIO = 0.10
+# `EVALUATION_RATIO`는 `metrics.py`가 정의한다. 여기서 다시 적으면 두 값이 갈릴 수 있고,
+# 그 순간 "학습을 채점 대상에 정렬했다"는 M7의 주장이 검증 불가능해진다 (설계서 06 5.5절).
 
 # 고정 그리드. 정규화 공간이므로 0.001은 설비용량의 0.1%p, 즉 21.6 kWh 남짓이다.
 BIAS_GRID = np.round(np.arange(-0.060, 0.060 + 1e-9, 0.001), 6)
@@ -96,12 +98,18 @@ class Calibration:
 # --------------------------------------------------------------------------------------
 
 
-def normalized_terms(labels, predictions, index, columns):
+def normalized_terms(labels, predictions, index, columns, *, scored_only=True):
   """평가 대상 행만 남긴 그룹별 `(예측 이용률, 실제 이용률)` 쌍.
 
   `folds.group_error_terms()`는 이미 오차율을 계산해 돌려주지만, 보정은 오차율이 아니라
   **예측값 자체**를 움직여야 하므로 예측과 실측을 따로 들고 있는 짝이 필요하다.
   평가 대상은 실제값이 설비용량의 10% 이상인 행이다(`metrics.py`).
+
+  `scored_only=False`면 **채점되지 않는 행까지** 남긴다. 보정이나 채점에는 쓰지 않고
+  진단에만 쓴다 — 채점 행의 잔차 평균이 양수인 것을 두고 원인을 가리려면 비채점 행이
+  어떻게 움직이는지도 함께 봐야 하는데(설계서 06 5.5절, M7), 이 저장소의 필터는
+  `metrics.py`·`folds.py`·여기 세 곳에 박혀 있어 비채점 잔차를 꺼낼 경로가 없었다.
+  기본값을 바꾸지 않으므로 기존 호출은 전부 같은 값을 낸다.
   """
   unknown = [column for column in columns if column not in TARGET_COLS]
   if unknown:
@@ -112,17 +120,22 @@ def normalized_terms(labels, predictions, index, columns):
     capacity = CAPACITY_KWH[column]
     actual = labels.loc[index, column].to_numpy(dtype=float)
     forecast = predictions.loc[index, column].to_numpy(dtype=float)
-    keep = actual >= capacity * EVALUATION_RATIO
+    if scored_only:
+      keep = actual >= capacity * EVALUATION_RATIO
+    else:
+      # 채점 필터는 NaN을 자동으로 걸러내지만(비교가 False) 전 행 경로에는 그 보호가
+      # 없다. 라벨이 없는 target의 예측은 NaN이므로 여기서 명시적으로 떨어뜨린다.
+      keep = np.isfinite(actual) & np.isfinite(forecast)
     terms[column] = (forecast[keep] / capacity, actual[keep] / capacity)
   return terms
 
 
-def fold_normalized_terms(labels, predictions, fold_name, columns=None):
+def fold_normalized_terms(labels, predictions, fold_name, columns=None, *, scored_only=True):
   """`normalized_terms()`를 fold의 검증 구간에 적용한다. `folds.score_fold()`와 같은 범위."""
   spec = FOLDS[fold_name]
   index = labels.loc[label_mask(labels, spec.valid_start, spec.valid_end)].index
   columns = list(columns) if columns is not None else scoreable_targets(labels, fold_name)
-  return normalized_terms(labels, predictions, index, columns)
+  return normalized_terms(labels, predictions, index, columns, scored_only=scored_only)
 
 
 def _score_shifted(shifted_by_group, terms):
@@ -513,6 +526,61 @@ def boundary_density(terms, window=0.01):
   return pd.DataFrame(rows).set_index("그룹")
 
 
+def residual_by_prediction(terms, bins=10):
+  """예측 수준 `p̂`의 분위별 잔차 `E[y − p̂]`. 편향의 두 성분을 **기울기로** 가른다.
+
+  **부호만으로는 아무것도 알 수 없다.** 채점 집합 `{y ≥ 0.1}`은 `y`의 상단 집합이고,
+  수축된 예측기는 잔차가 `y`와 양의 상관을 가지므로 `E[y − p̂ | y ≥ 0.1] > 0`은
+  거의 정리에 가깝다 — 평가 행 필터를 전혀 모르는 예측기에서도 같은 부호가 나온다.
+  즉 "채점 행 잔차가 양수다"는 원인의 증거가 아니라 **회계**다.
+
+  두 성분은 `p̂`에 대한 기울기가 반대라는 점에서만 갈린다.
+
+  | 성분 | 뜻 | `p̂`가 오를 때 |
+  |------|-----|---------------|
+  | 절단 | `y` 상단만 채점해 생기는 선택 편향 | **감소** — `p̂`가 낮은데 채점된 행이 가장 크게 밀린다 |
+  | 압축 | 트리 앙상블이 조건부 평균을 평균 쪽으로 당김 | **증가** — 높은 실측일수록 덜 따라간다 |
+
+  그래서 이 곡선의 모양이 M7의 유일한 분리 신호다. 정렬 학습이 걷어낼 수 있는 것은
+  절단 성분뿐이며, 압축 성분이 크다면 정렬 뒤에도 보정이 남는다 (설계서 06 5.5절).
+
+  `기여율`은 그 분위가 전체 잔차 평균에 기여한 몫이다. 상위 분위의 기여율이 크면
+  압축 성분이 크다는 뜻이므로, 정렬이 `b`를 못 줄여도 그것이 곧 "정렬 무용"은 아니다.
+  """
+  if bins < 2:
+    raise ValueError(f"bins는 2 이상이어야 한다 (받은 값 {bins})")
+  predicted, actual = _pool(terms)
+  if predicted.size == 0:
+    raise ValueError("잔차를 잴 행이 없습니다")
+  if predicted.size < bins:
+    raise ValueError(f"행 {predicted.size}개를 {bins}분위로 나눌 수 없습니다")
+
+  residual = actual - predicted
+  overall = float(residual.mean())
+  # 값으로 자르지 않고 **순위로** 자른다. 예측은 `[0, 1]`로 clip되어 0에 동률이 쌓이므로,
+  # `np.quantile` 경계로 나누면 빈 분위가 생기고 그 분위의 평균이 NaN이 된다.
+  codes = pd.qcut(
+    pd.Series(predicted).rank(method="first"), bins, labels=False
+  ).to_numpy()
+
+  rows = []
+  for code in range(bins):
+    mask = codes == code
+    share = float(mask.mean())
+    rows.append(
+      {
+        "분위": code + 1,
+        "행 수": int(mask.sum()),
+        "행 비중": share,
+        "평균 p̂": float(predicted[mask].mean()),
+        "평균 실측": float(actual[mask].mean()),
+        "E[y-p̂]": float(residual[mask].mean()),
+        "기여율": float(residual[mask].mean() * share / overall) if overall else np.nan,
+      }
+    )
+  return pd.DataFrame(rows).set_index("분위")
+
+
 # --------------------------------------------------------------------------------------
 # 학습 창 내부 OOF 분할
 # --------------------------------------------------------------------------------------
@@ -619,5 +687,6 @@ __all__ = [
   "normalized_terms",
   "oracle_row_bound",
   "price_band",
+  "residual_by_prediction",
   "score_normalized",
 ]
