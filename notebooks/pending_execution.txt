@@ -10,4 +10,4 @@
 #
 # 형식: <파일명>  # <왜 실행 전 상태로 머지하는가>
 
-17_scoring_aligned_training_lab.ipynb  # M7 정렬 학습 랩. LightGBM 85회 학습(약 30분)이라 Colab에서 사용자가 직접 실행한다. PINNED_COMMIT은 None이며 실행 후 SHA를 박고 이 줄을 지운다.
+17_scoring_aligned_training_lab.ipynb  # M7 정렬 학습 랩. LightGBM 85회 학습이라 소유자가 로컬에서 직접 실행한다. 코드 상태(git SHA)는 환경 셀이 실행 시점에 직접 찍으므로 손으로 박을 것이 없다. 실행 결과를 받으면 이 줄을 지운다.
