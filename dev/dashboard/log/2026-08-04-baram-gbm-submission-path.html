@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM GBM 제출 배관 로그 (M8 블록 1)</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  pre { background:#0b0d11; border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; font-size:.85rem; }
+  .num { font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>GBM 제출 배관 — 두 경로가 정확히 같은 예측을 낸다</h1>
+  <div class="sub">2026-08-04 KST · M8 블록 1 · 커밋 <code>16bdba4</code> <code>5aa51e7</code> · 브랜치 <code>feature/mygithub05253-m8-gbm-submission-path</code></div>
+
+  <div class="panel">
+    <h2>게이트 — 실제 데이터 F0 재현</h2>
+    <p>공식 원자료로 fold 경로와 제출 경로를 각각 학습해 대조했다. 합성 데이터 단위 테스트가
+    이미 같은 것을 확인했지만, <strong>551 피처·43,602 학습 행이라는 실제 규모에서도 성립하는지는 별개</strong>다.</p>
+
+    <div class="decision">
+      <p style="margin:0"><strong>통과.</strong> 두 경로의 예측 최대 절대 차이 <span class="num">0.000e+00</span> —
+      근사가 아니라 <strong>완전 동일</strong>이다. <code>total</code>은 둘 다 <span class="num">0.605139</span>로
+      노트북 17이 기록한 <code>full + none</code> F0와 일치한다.</p>
+    </div>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>경로</th><th>total</th><th>1−NMAE</th><th>FICR</th><th>학습</th></tr></thead>
+      <tbody>
+        <tr><td>fold 채점 (<code>run_window_pooled</code>)</td><td class="num">0.605139</td><td class="num">0.871193</td><td class="num">0.339085</td><td class="num">18.7s</td></tr>
+        <tr><td>제출 (<code>train_pooled_bundle</code> → <code>predict_pooled_bundle</code>)</td><td class="num">0.605139</td><td class="num">0.871193</td><td class="num">0.339085</td><td class="num">19.6s</td></tr>
+        <tr><td>노트북 17 기록</td><td class="num">0.605139</td><td>—</td><td>—</td><td>—</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <p>피처 수도 맞는다 — <strong>550 + group id = 551</strong>로 노트북 17의 outer 학습 출력과 같다.
+    학습 행은 target별로 G1 <span class="num">17,421</span> · G2 <span class="num">17,422</span> ·
+    G3 <span class="num">8,759</span>다.</p>
+
+    <div class="warn">
+      <p style="margin:0">이 게이트는 <strong>같은 22코어 머신 안에서만 유효하다.</strong> LightGBM에
+      <code>deterministic=True</code>가 없고 <code>n_jobs=-1</code>이라 코어 수가 다르면 값이 흔들릴 수 있다 —
+      이미 알려진 미검증 구간이며 이 블록이 새로 만든 위험은 아니다.</p>
+    </div>
+
+    <h2>왜 코드를 중복해서 적었는가</h2>
+    <p><code>run_window_pooled()</code>의 학습 부분과 <code>train_pooled_bundle()</code>은 같은 계산을 한다.
+    그럼에도 <strong>fold 함수를 고쳐서 재사용하지 않았다.</strong></p>
+    <ul>
+      <li>그 함수가 <strong>노트북 15·16·17의 판정 근거를 전부 떠받치고 있다.</strong> 제출 배관을 위해 고치면
+        이미 확정된 숫자들이 재현되는지를 처음부터 다시 증명해야 한다</li>
+      <li>중복이 조용히 갈라지는 것은 <strong>테스트가 두 경로의 예측을 직접 대조</strong>해서 막는다.
+        갈라지면 코드가 썩는 대신 테스트가 깨진다 — 통제군과 정렬 arm 양쪽에서 확인한다</li>
+    </ul>
+    <p>입력 형태가 다른 것은 취향이 아니라 필요다. fold 경로는 labels 프레임 하나를 train/predict
+    mask로 나누지만, <strong>2025 test 구간은 그 프레임에 아예 없다.</strong></p>
+
+    <h2>registry와 맞물리는 자리</h2>
+    <p><code>registry.build_model_artifact()</code>는 bundle에서 필드를 <strong>직접 읽어</strong> metadata를 만든다.
+    그래서 <code>PooledBundle</code>의 필드 이름을 <code>RandomForestBaselineBundle</code>과 맞췄다 —
+    갈리면 registry를 모델 종류별 갈래로 만들어야 한다.</p>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>필드</th><th>모양</th><th>왜 그 모양인가</th></tr></thead>
+      <tbody>
+        <tr><td><code>train_rows</code></td><td>target별 <code>dict</code></td><td>registry가 <code>.get(target, 0)</code>으로 읽는다. stacked 행 수(int)를 주면 터진다</td></tr>
+        <tr><td><code>models</code></td><td>property, 세 target이 <strong>같은 객체</strong></td><td>pooled는 모델이 하나다. 그 사실이 <code>target_model_types</code>에 그대로 드러난다</td></tr>
+        <tr><td><code>feature_columns</code></td><td>imputer를 fit한 superset</td><td>data profile의 컬럼 순서와 일치해야 artifact 생성이 통과한다</td></tr>
+        <tr><td><code>pooled_feature_columns</code></td><td>모델이 학습한 컬럼</td><td>all_group에서는 위와 같지만, 이름을 갈라 둬야 inference가 무엇과 대조하는지 흐려지지 않는다</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <h2>CLI가 조용히 무시하지 않는 것</h2>
+    <p><code>lgbm_pooled</code>의 하이퍼파라미터는 <code>gbm.LIGHTGBM_PARAMS</code>에 고정돼 있다(노트북 15 ㉔ —
+    fold 성적을 보고 조정하면 그 fold가 검증셋이 아니라 학습셋이 된다). 그런데
+    <code>--n-estimators 500 --model-type lgbm_pooled</code>가 통과하면 <strong>사용자는 자기가 준 값이
+    반영됐다고 믿는다.</strong> 그래서 막았다.</p>
+    <ul>
+      <li>두 인자의 기본값을 <code>None</code>으로 내리고 RandomForest 경로에서 <code>120</code> / <code>-1</code>을 채운다 —
+        "지정했는가"를 알아야 실패시킬 수 있고, <strong>기존 CLI 동작은 그대로다</strong></li>
+      <li><code>--model-type</code>의 기본값은 <code>rf</code>다. 기존 실행 명령이 조용히 다른 모델을 학습하면
+        registry의 과거 행과 비교할 수 없다. 테스트가 기본값과 기존 metadata 모양을 직접 지킨다</li>
+      <li><code>model_params</code>도 모델 종류에 맞춰 싣는다 — 그 값이 <code>config_sha256</code>에 들어가고
+        그 해시가 <code>run_id</code>에 들어가므로, 잘못 적히면 registry가 실제로 돌린 것과 다른 설정을 가리킨다</li>
+      <li><strong>추론은 모델 종류를 인자로 받지 않는다.</strong> metadata에 적힌 것과 pickle에 담긴 것이
+        갈릴 자리를 만들지 않으려고, 무엇으로 예측할지는 bundle 자신이 정한다</li>
+    </ul>
+
+    <h2>검증</h2>
+    <ul>
+      <li><strong>F0 재현 게이트</strong> — 위 표. 두 경로 예측 차이 <span class="num">0.000e+00</span></li>
+      <li><code>python -m pytest -q</code> → <strong>357 passed</strong> (기준선 342 + 신규 15)</li>
+      <li>신규 테스트 — fold↔제출 동등성(통제군·정렬 arm) · pickle 왕복 · registry 필드 모양 ·
+        컬럼 순서 뒤섞임 복원 · 학습 라벨 0행 target 예측 · own_group 거부 · <code>unscored_weight</code> 범위 ·
+        CLI 기본값 유지 · pooled registry 행 · pooled 제출 CSV validator 통과 · 하이퍼파라미터 인자 거부</li>
+      <li><code>python scripts/check_notebook_integrity.py</code> → <strong>18개 통과</strong></li>
+      <li><code>train.py --help</code> · <code>inference.py --help</code> 정상</li>
+    </ul>
+
+    <h2>다음 — 블록 2: 보정 배관</h2>
+    <ul>
+      <li><code>--calibration bias_metric</code>. <code>b</code>는 전체 학습 창(2022-01-01~2024-12-31) 내부
+        <code>inner_oof_blocks(4)</code>에서만 fit한다 — 노트북 16·17이 fold 안에서 한 것과 <strong>정확히 같은
+        절차</strong>이며 설계서 06 2.2절(test로 fit 금지)이 그 이유다</li>
+      <li>좁은 그리드(<code>±0.060</code>)와 확장 그리드(<code>±0.12</code>)를 <strong>둘 다 fit해 잘림 여부를
+        기록</strong>하고, <strong>제출은 좁은 쪽</strong>으로 한다. 노트북 17에서 최적 <code>b</code>가 6창 중 4창에서
+        상한에 붙었으므로 전체 창에서도 잘릴 가능성이 높다</li>
+      <li>게이트는 F0 = <span class="num">0.629675</span> (1e-09)</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
