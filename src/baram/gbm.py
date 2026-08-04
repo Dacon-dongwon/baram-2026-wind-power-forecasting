@@ -80,13 +80,53 @@ class PooledRun:
   unscored_weight: float = 1.0
 
 
-def _shared_feature_columns(pipeline):
-  """세 target이 같은 피처 컬럼을 쓰는지 확인하고 그 컬럼을 돌려준다.
+@dataclass
+class PooledBundle:
+  """pooled 모델 하나로 세 target을 예측하는 **제출용** bundle (설계서 04 M8).
+
+  `run_window_pooled()`는 fold 채점용이라 학습한 모델을 버리고 예측만 돌려준다.
+  제출은 학습(2022~2024 라벨)과 예측(2025, 라벨 없음)이 **다른 프로세스에서** 일어나므로
+  fit된 것을 전부 들고 있는 그릇이 따로 필요하다.
+
+  필드 이름은 `RandomForestBaselineBundle`과 맞춘다 — `registry.build_model_artifact()`가
+  bundle에서 `feature_columns`·`train_rows`·`models`를 직접 읽어 metadata를 만들기
+  때문이다. 이름이 갈리면 registry를 모델 종류별 갈래로 만들어야 한다.
+
+  `feature_columns`는 imputer를 fit한 **superset**이고(= data profile의 컬럼 순서),
+  `pooled_feature_columns`는 모델이 실제로 학습한 컬럼이다. all_group 프리셋에서는
+  둘이 같지만, 계약을 이름으로 구분해 둬야 inference가 무엇과 대조하는지 헷갈리지 않는다.
+  """
+
+  imputer: object
+  model: object
+  feature_columns: list
+  pooled_feature_columns: list
+  train_rows: dict
+  trained_targets: tuple
+  scored_train_rows: int = 0
+  unscored_weight: float = 1.0
+  spatial_poolers: dict = None
+
+  def __post_init__(self):
+    if self.spatial_poolers is None:
+      self.spatial_poolers = {}
+
+  @property
+  def models(self):
+    """target → 모델. **셋이 같은 객체를 가리킨다** — pooled는 모델이 하나이기 때문이다.
+
+    `registry.build_model_artifact()`가 `target_model_types`를 채울 때 읽는다.
+    """
+    return {target: self.model for target in TARGET_COLS}
+
+
+def _shared_columns_from_mapping(target_feature_columns):
+  """target별 컬럼 mapping에서 공통 컬럼을 확인하고 돌려준다.
 
   own_group 프리셋은 target마다 컬럼이 다르므로 그대로는 행을 쌓을 수 없다.
   pooled는 all_group 스코프(또는 공간 피처가 없는 프리셋)에서만 정의된다.
   """
-  columns = {target: tuple(pipeline.target_feature_columns[target]) for target in TARGET_COLS}
+  columns = {target: tuple(target_feature_columns[target]) for target in TARGET_COLS}
   distinct = set(columns.values())
   if len(distinct) != 1:
     raise ValueError(
@@ -94,6 +134,11 @@ def _shared_feature_columns(pipeline):
       "own_group 프리셋은 target별로 컬럼이 다르므로 all_group 프리셋을 쓰세요"
     )
   return list(distinct.pop())
+
+
+def _shared_feature_columns(pipeline):
+  """`FeaturePipeline`·`TrainFeatureBuild` 어느 쪽이든 공통 컬럼을 돌려준다."""
+  return _shared_columns_from_mapping(pipeline.target_feature_columns)
 
 
 def _stack_group_rows(matrix, frame_index, targets):
@@ -248,13 +293,135 @@ def run_window_pooled(
   )
 
 
+def train_pooled_bundle(
+  X_train,
+  train_frame,
+  *,
+  target_feature_columns=None,
+  make_estimator=None,
+  unscored_weight=1.0,
+  spatial_poolers=None,
+):
+  """제출 경로의 pooled 학습 — 모델을 버리지 않고 bundle로 돌려준다 (설계서 04 M8).
+
+  계산은 `run_window_pooled()`의 학습 부분과 같다. **그쪽을 호출하지 않고 같은 순서를
+  다시 적은 이유**는 fold 채점 경로가 노트북 15·16·17의 판정 근거를 전부 떠받치고 있어서다 —
+  제출 배관을 위해 그 함수를 고치면 이미 확정된 숫자들이 재현되는지를 처음부터 다시
+  증명해야 한다. 중복이 조용히 썩는 것은 `tests/test_gbm.py`가 두 경로의 예측을 직접
+  대조해서 막는다. 갈라지면 그 테스트가 깨진다.
+
+  `run_window_pooled()`와 입력 형태가 다른 것은 **제출은 라벨이 없는 구간을 예측**하기
+  때문이다. fold 경로는 labels 프레임 하나를 train/predict mask로 나누지만, 2025 test
+  구간은 그 프레임에 아예 없다.
+  """
+  from sklearn.impute import SimpleImputer
+
+  if len(X_train) != len(train_frame) or not X_train.index.equals(train_frame.index):
+    raise ValueError("X_train과 train_frame의 index/행 수가 일치해야 합니다")
+
+  feature_columns = list(X_train.columns)
+  mapping = target_feature_columns or {target: feature_columns for target in TARGET_COLS}
+  pooled_columns = _shared_columns_from_mapping(mapping)
+  unknown = [column for column in pooled_columns if column not in set(feature_columns)]
+  if unknown:
+    raise ValueError(f"feature matrix에 없는 컬럼: {unknown}")
+
+  make_estimator = make_estimator or make_lightgbm
+
+  # `keep_empty_features=True`는 `run_window_pooled()`와 같은 값을 내기 위한 것이다.
+  # 없으면 train 구간에서 전부 NaN인 컬럼이 조용히 사라지고 아래 DataFrame 생성이
+  # 컬럼 수 불일치로 터진다.
+  imputer = SimpleImputer(strategy="median", keep_empty_features=True)
+  train_imputed = pd.DataFrame(
+    imputer.fit_transform(X_train),
+    columns=feature_columns,
+    index=X_train.index,
+  )[pooled_columns]
+
+  trained = [target for target in TARGET_COLS if int(train_frame[target].notna().sum()) > 0]
+  if not trained:
+    raise ValueError("학습 창에 라벨이 있는 target이 없습니다")
+
+  stacked = _stack_group_rows(train_imputed, train_frame.index, trained)
+  # 라벨을 설비용량으로 나눠 그룹 간 규모 차이를 제거한다.
+  stacked_labels = pd.concat(
+    [train_frame[target] / CAPACITY_KWH[target] for target in trained],
+    keys=trained,
+    names=["target", "row"],
+  )
+  keep = stacked_labels.notna().to_numpy()
+  kept_labels = stacked_labels.to_numpy()[keep]
+
+  # 채점 대상 마스크. 라벨이 capacity factor이므로 `실측 >= 설비용량 x 0.10`과 동치다.
+  scored = kept_labels >= EVALUATION_RATIO
+
+  model = make_estimator()
+  if unscored_weight == 1.0:
+    # 통제군은 `sample_weight`를 아예 넘기지 않는다 — `run_window_pooled()`와 같은 이유다.
+    model.fit(stacked.loc[keep], kept_labels)
+  else:
+    if not 0.0 <= unscored_weight < 1.0:
+      raise ValueError(f"unscored_weight는 [0, 1] 구간이어야 합니다 (받은 값 {unscored_weight})")
+    if not scored.any():
+      raise ValueError("학습 창에 채점 대상 행이 없어 정렬 학습을 할 수 없습니다")
+    model.fit(
+      stacked.loc[keep],
+      kept_labels,
+      sample_weight=np.where(scored, 1.0, unscored_weight),
+    )
+
+  return PooledBundle(
+    imputer=imputer,
+    model=model,
+    feature_columns=feature_columns,
+    pooled_feature_columns=pooled_columns,
+    # registry는 target별 학습 행 수를 기대한다. pooled의 stacked 행 수와 다른 값이며,
+    # "이 target의 라벨이 몇 행 기여했는가"가 metadata에 남아야 할 사실이다.
+    train_rows={target: int(train_frame[target].notna().sum()) for target in TARGET_COLS},
+    trained_targets=tuple(trained),
+    scored_train_rows=int(scored.sum()),
+    unscored_weight=float(unscored_weight),
+    spatial_poolers=dict(spatial_poolers or {}),
+  )
+
+
+def predict_pooled_bundle(bundle, X_predict):
+  """bundle의 컬럼 순서로 예측하고 설비용량 범위로 clip한다.
+
+  `run_window_pooled()`의 예측 부분과 같다 — 정규화 예측에 설비용량을 곱하고 `[0, 용량]`으로
+  자른다. **학습 라벨이 없던 target도 예측한다**는 pooled의 성질이 여기서 나온다.
+  group id만 바꿔 같은 모델에 통과시키기 때문이다.
+  """
+  missing_columns = [column for column in bundle.feature_columns if column not in X_predict.columns]
+  if missing_columns:
+    raise ValueError(f"추론 feature 누락: {missing_columns}")
+
+  X_ordered = X_predict[bundle.feature_columns]
+  predict_imputed = pd.DataFrame(
+    bundle.imputer.transform(X_ordered),
+    columns=bundle.feature_columns,
+    index=X_predict.index,
+  )[bundle.pooled_feature_columns]
+
+  predictions = pd.DataFrame(index=X_predict.index)
+  for target in TARGET_COLS:
+    block = predict_imputed.copy()
+    block[GROUP_ID_COLUMN] = GROUP_ID_VALUES[target]
+    capacity = CAPACITY_KWH[target]
+    predictions[target] = np.clip(bundle.model.predict(block) * capacity, 0, capacity)
+  return predictions
+
+
 __all__ = [
   "CATBOOST_PARAMS",
   "GROUP_ID_COLUMN",
   "GROUP_ID_VALUES",
   "LIGHTGBM_PARAMS",
+  "PooledBundle",
   "PooledRun",
   "make_catboost",
   "make_lightgbm",
+  "predict_pooled_bundle",
   "run_window_pooled",
+  "train_pooled_bundle",
 ]

@@ -4,19 +4,29 @@
 estimator도 결정 트리로 갈아끼워 lightgbm/catboost 없이 pooled 경로 전체를 지난다.
 """
 
+import pickle
+
 import numpy as np
 import pandas as pd
 import pytest
 from sklearn.tree import DecisionTreeRegressor
 
 from baram.feature_config import get_feature_set
+from baram.feature_pipeline import build_test_features
+from baram.feature_pipeline import build_train_features
+from baram.folds import TRAIN_WINDOWS
+from baram.folds import label_mask
+from baram.folds import weather_slice
 from baram.gbm import CATBOOST_PARAMS
 from baram.gbm import GROUP_ID_COLUMN
 from baram.gbm import GROUP_ID_VALUES
 from baram.gbm import LIGHTGBM_PARAMS
+from baram.gbm import PooledBundle
 from baram.gbm import _shared_feature_columns
 from baram.gbm import _stack_group_rows
+from baram.gbm import predict_pooled_bundle
 from baram.gbm import run_window_pooled
+from baram.gbm import train_pooled_bundle
 from baram.metrics import CAPACITY_KWH
 from baram.metrics import EVALUATION_RATIO
 from baram.metrics import TARGET_COLS
@@ -301,3 +311,177 @@ def testPooledScalesLabelsByCapacitySoGroupsAreComparable(pooledEnv):
 
   factors = [run.predictions[column].mean() / CAPACITY_KWH[column] for column in TARGET_COLS]
   assert all(abs(factor - 0.5) < 1e-6 for factor in factors)
+
+
+# --------------------------------------------------------------------------------------
+# 제출 배관 — PooledBundle (설계서 04 M8)
+#
+# fold 채점 경로(`run_window_pooled`)와 제출 경로(`train_pooled_bundle` +
+# `predict_pooled_bundle`)는 같은 계산을 두 번 적고 있다. 그쪽을 고치지 않기로 한 대신
+# **두 경로가 같은 예측을 내는지 여기서 직접 대조한다.** 이 파일의 첫 테스트가 그것이다.
+# --------------------------------------------------------------------------------------
+
+
+def buildSubmissionPath(env, labels, *, presetName="spatial_idw2_all_group", **overrides):
+  """train CLI·inference CLI가 실제로 지나는 경로를 그대로 재현한다.
+
+  fold 경로는 labels 프레임 하나를 mask로 나누지만, 제출은 학습과 예측이 다른 프로세스에서
+  일어난다. 그래서 `build_train_features` → bundle → `build_test_features` → 예측 순으로
+  가며, 두 번째 단계가 **pickle을 건너온 bundle만으로** 성립해야 한다.
+  """
+  config = get_feature_set(presetName)
+  trainStart, trainEnd = TRAIN_WINDOWS[TINY_WINDOW]
+  predictEnd = env["predictEnd"]
+
+  trainLabels = labels.loc[label_mask(labels, trainStart, trainEnd)].reset_index(drop=True)
+  build = build_train_features(
+    config,
+    time_index=trainLabels["kst_dtm"],
+    ldaps=weather_slice(env["ldaps"], trainStart, trainEnd),
+    gfs=weather_slice(env["gfs"], trainStart, trainEnd),
+    turbine_locations=env["turbines"],
+  )
+  bundle = train_pooled_bundle(
+    build.matrix,
+    trainLabels,
+    target_feature_columns=build.target_feature_columns,
+    make_estimator=overrides.pop("make_estimator", makeTree),
+    spatial_poolers=build.spatial_poolers,
+    **overrides,
+  )
+  predictLabels = labels.loc[label_mask(labels, PREDICT_START, predictEnd)]
+  testMatrix = build_test_features(
+    config,
+    time_index=predictLabels["kst_dtm"],
+    ldaps=weather_slice(env["ldaps"], PREDICT_START, predictEnd),
+    gfs=weather_slice(env["gfs"], PREDICT_START, predictEnd),
+    spatial_poolers=bundle.spatial_poolers,
+  )
+  return bundle, testMatrix
+
+
+def testSubmissionPathReproducesFoldPathExactly(pooledEnv):
+  """**이 블록의 게이트다.** 두 경로가 갈라지면 fold 판정과 제출물이 다른 것을 가리킨다.
+
+  결정적 estimator를 쓰므로 근사가 아니라 **정확히 같은 값**을 요구한다. 노트북 15·16·17의
+  숫자가 전부 fold 경로에서 나왔기 때문에, 제출 경로가 조금이라도 다르면 그 숫자들은
+  제출물에 대한 근거가 아니게 된다.
+  """
+  labels = makeLabels()
+  foldRun = runPooled(pooledEnv, labels)
+  bundle, testMatrix = buildSubmissionPath(pooledEnv, labels)
+  predictions = predict_pooled_bundle(bundle, testMatrix)
+
+  assert list(predictions.columns) == list(foldRun.predictions.columns)
+  assert len(predictions) == len(foldRun.predictions)
+  np.testing.assert_array_equal(predictions.to_numpy(), foldRun.predictions.to_numpy())
+
+
+def testSubmissionPathMatchesFoldPathForTheAlignedArmToo(pooledEnv):
+  """정렬 arm(M7)에서도 두 경로가 같아야 한다 — `sample_weight`가 붙는 갈래도 덮는다."""
+  labels = makeMixedLabels()
+  foldRun = runPooled(pooledEnv, labels, unscored_weight=0.0)
+  bundle, testMatrix = buildSubmissionPath(pooledEnv, labels, unscored_weight=0.0)
+
+  np.testing.assert_array_equal(
+    predict_pooled_bundle(bundle, testMatrix).to_numpy(),
+    foldRun.predictions.to_numpy(),
+  )
+  assert bundle.unscored_weight == 0.0
+  assert bundle.scored_train_rows == foldRun.scored_train_rows
+
+
+def testBundleSurvivesPickleAndPredictsIdentically(pooledEnv):
+  """제출은 학습과 추론이 다른 프로세스다. pickle을 건너지 못하면 배관이 아니다."""
+  bundle, testMatrix = buildSubmissionPath(pooledEnv, makeLabels())
+  restored = pickle.loads(pickle.dumps(bundle, protocol=pickle.HIGHEST_PROTOCOL))
+
+  np.testing.assert_array_equal(
+    predict_pooled_bundle(restored, testMatrix).to_numpy(),
+    predict_pooled_bundle(bundle, testMatrix).to_numpy(),
+  )
+  assert restored.spatial_poolers.keys() == bundle.spatial_poolers.keys()
+
+
+def testBundleExposesRegistryFieldsWithTheShapesMetadataExpects(pooledEnv):
+  """`registry.build_model_artifact()`가 bundle에서 직접 읽는 필드들의 계약.
+
+  `train_rows`가 int면 `.get(target, 0)`이 터지고, `models`가 없으면 `target_model_types`가
+  빈 dict로 조용히 남는다. 둘 다 metadata가 거짓을 적게 되는 자리다.
+  """
+  bundle, _ = buildSubmissionPath(pooledEnv, makeLabels())
+
+  assert isinstance(bundle.train_rows, dict)
+  assert set(bundle.train_rows) == set(TARGET_COLS)
+  assert all(rows == TRAIN_HOURS for rows in bundle.train_rows.values())
+  assert set(bundle.models) == set(TARGET_COLS)
+  # pooled는 모델이 하나다. 셋이 같은 객체여야 "한 모델로 세 그룹"이라는 주장이 유지된다.
+  assert len({id(model) for model in bundle.models.values()}) == 1
+  assert bundle.feature_columns == list(bundle.pooled_feature_columns)
+
+
+def testBundleRecordsWhichTargetsActuallyContributedLabels(pooledEnv):
+  """학습 라벨이 없던 target도 예측한다 — 대신 그 사실이 bundle에 남아야 한다."""
+  bundle, testMatrix = buildSubmissionPath(pooledEnv, makeLabels(group3Missing=True))
+
+  assert bundle.trained_targets == tuple(TARGET_COLS[:2])
+  assert bundle.train_rows[GROUP_3] == 0
+  predictions = predict_pooled_bundle(bundle, testMatrix)
+  assert predictions[GROUP_3].notna().all()
+  assert (predictions[GROUP_3] > 0).any()
+
+
+def testPredictRejectsMatrixMissingBundleColumns(pooledEnv):
+  bundle, testMatrix = buildSubmissionPath(pooledEnv, makeLabels())
+  with pytest.raises(ValueError, match="추론 feature 누락"):
+    predict_pooled_bundle(bundle, testMatrix.drop(columns=[bundle.feature_columns[0]]))
+
+
+def testPredictReordersColumnsInsteadOfTrustingCallerOrder(pooledEnv):
+  """추론 matrix의 컬럼 순서가 달라도 bundle 순서로 되돌려 예측해야 한다."""
+  bundle, testMatrix = buildSubmissionPath(pooledEnv, makeLabels())
+  shuffled = testMatrix[list(reversed(list(testMatrix.columns)))]
+
+  np.testing.assert_array_equal(
+    predict_pooled_bundle(bundle, shuffled).to_numpy(),
+    predict_pooled_bundle(bundle, testMatrix).to_numpy(),
+  )
+
+
+def testTrainBundleRejectsMisalignedFrames(pooledEnv):
+  labels = makeLabels()
+  trainStart, trainEnd = TRAIN_WINDOWS[TINY_WINDOW]
+  trainLabels = labels.loc[label_mask(labels, trainStart, trainEnd)].reset_index(drop=True)
+  build = build_train_features(
+    get_feature_set("spatial_idw2_all_group"),
+    time_index=trainLabels["kst_dtm"],
+    ldaps=weather_slice(pooledEnv["ldaps"], trainStart, trainEnd),
+    gfs=weather_slice(pooledEnv["gfs"], trainStart, trainEnd),
+    turbine_locations=pooledEnv["turbines"],
+  )
+  with pytest.raises(ValueError, match="index/행 수가 일치"):
+    train_pooled_bundle(build.matrix, trainLabels.iloc[:-1], make_estimator=makeTree)
+
+
+def testTrainBundleRejectsOwnGroupPreset(pooledEnv):
+  with pytest.raises(ValueError, match="같은 피처 컬럼"):
+    buildSubmissionPath(pooledEnv, makeLabels(), presetName="spatial_nearest_own_group")
+
+
+def testTrainBundleRejectsUnscoredWeightOutsideTheRegisteredRange(pooledEnv):
+  for badWeight in (-0.1, 1.5):
+    with pytest.raises(ValueError, match="unscored_weight"):
+      buildSubmissionPath(pooledEnv, makeMixedLabels(), unscored_weight=badWeight)
+
+
+def testPooledBundleDefaultsSpatialPoolersToEmptyMapping():
+  """공간 피처를 안 쓰는 프리셋도 있다. None이 그대로 남으면 inference가 터진다."""
+  bundle = PooledBundle(
+    imputer=None,
+    model=None,
+    feature_columns=["a"],
+    pooled_feature_columns=["a"],
+    train_rows={target: 0 for target in TARGET_COLS},
+    trained_targets=(),
+  )
+  assert bundle.spatial_poolers == {}
