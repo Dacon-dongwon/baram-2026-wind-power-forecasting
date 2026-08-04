@@ -64,7 +64,7 @@ def makeWeatherFrame(times, values, source="ldaps"):
   return pd.DataFrame(rows)
 
 
-def createRegisteredModelFiles(tmp_path):
+def createRegisteredModelFiles(tmp_path, *, modelType=None):
   times = pd.date_range("2024-01-01 01:00:00", periods=5, freq="h")
   labels = pd.DataFrame(
     {
@@ -85,27 +85,49 @@ def createRegisteredModelFiles(tmp_path):
   makeWeatherFrame(times, [10, 20, 30, 40, 50], source="gfs").to_csv(gfsPath, index=False, encoding="utf-8-sig")
   manifestPath.write_text("synthetic manifest", encoding="utf-8")
 
-  status = trainMain(
-    [
-      "--run",
-      "--train-labels", str(labelsPath),
-      "--ldaps-train", str(ldapsPath),
-      "--gfs-train", str(gfsPath),
-      "--model-output", str(modelPath),
-      "--registry-output", str(registryPath),
-      "--data-manifest", str(manifestPath),
-      "--git-commit", "abcdef123456",
-      "--experiment-id", "cli_registry_smoke",
-      "--n-estimators", "4",
-      "--n-jobs", "1",
-    ]
-  )
+  argv = [
+    "--run",
+    "--train-labels", str(labelsPath),
+    "--ldaps-train", str(ldapsPath),
+    "--gfs-train", str(gfsPath),
+    "--model-output", str(modelPath),
+    "--registry-output", str(registryPath),
+    "--data-manifest", str(manifestPath),
+    "--git-commit", "abcdef123456",
+    "--experiment-id", "cli_registry_smoke",
+  ]
+  if modelType is None:
+    # RandomForest 경로는 학습을 가볍게 만들려고 tree 수를 줄인다. lgbm_pooled는
+    # 하이퍼파라미터가 고정이라 같은 인자를 받지 않는다.
+    argv += ["--n-estimators", "4", "--n-jobs", "1"]
+  else:
+    argv += ["--model-type", modelType]
+
+  status = trainMain(argv)
   return {
     "status": status,
     "model": modelPath,
     "metadata": modelPath.with_name(f"{modelPath.name}.metadata.json"),
     "registry": registryPath,
   }
+
+
+def makeInferenceInputs(tmp_path):
+  """추론 CLI가 요구하는 test 입력 세 벌을 만든다."""
+  sample = makeSampleSubmission()
+  forecastTimes = pd.to_datetime(sample["forecast_kst_dtm"])
+  paths = {
+    "sample": tmp_path / "sample_submission.csv",
+    "ldaps": tmp_path / "ldaps_test.csv",
+    "gfs": tmp_path / "gfs_test.csv",
+  }
+  sample.to_csv(paths["sample"], index=False, encoding="utf-8-sig")
+  values = range(EXPECTED_SUBMISSION_ROWS)
+  makeWeatherFrame(forecastTimes, values).to_csv(paths["ldaps"], index=False, encoding="utf-8-sig")
+  makeWeatherFrame(forecastTimes, values, source="gfs").to_csv(
+    paths["gfs"], index=False, encoding="utf-8-sig"
+  )
+  return paths
 
 
 def testTrainAndInferenceDefaultEntrypointsDoNotCreateArtifacts(tmp_path, monkeypatch):
@@ -153,16 +175,8 @@ def testTrainRunWritesModelSidecarAndRegistryWithExactHashes(tmp_path):
 
 def testInferenceRunLoadsRegisteredSidecarAndUpdatesValidatedSubmissionHash(tmp_path):
   paths = createRegisteredModelFiles(tmp_path)
-  sample = makeSampleSubmission()
-  forecastTimes = pd.to_datetime(sample["forecast_kst_dtm"])
-  samplePath = tmp_path / "sample_submission.csv"
-  ldapsTestPath = tmp_path / "ldaps_test.csv"
-  gfsTestPath = tmp_path / "gfs_test.csv"
+  inputs = makeInferenceInputs(tmp_path)
   submissionPath = tmp_path / "submission.csv"
-  sample.to_csv(samplePath, index=False, encoding="utf-8-sig")
-  values = range(EXPECTED_SUBMISSION_ROWS)
-  makeWeatherFrame(forecastTimes, values).to_csv(ldapsTestPath, index=False, encoding="utf-8-sig")
-  makeWeatherFrame(forecastTimes, values, source="gfs").to_csv(gfsTestPath, index=False, encoding="utf-8-sig")
 
   status = inferenceMain(
     [
@@ -170,9 +184,9 @@ def testInferenceRunLoadsRegisteredSidecarAndUpdatesValidatedSubmissionHash(tmp_
       "--model-input", str(paths["model"]),
       "--model-metadata", str(paths["metadata"]),
       "--run-registry", str(paths["registry"]),
-      "--sample-submission", str(samplePath),
-      "--ldaps-test", str(ldapsTestPath),
-      "--gfs-test", str(gfsTestPath),
+      "--sample-submission", str(inputs["sample"]),
+      "--ldaps-test", str(inputs["ldaps"]),
+      "--gfs-test", str(inputs["gfs"]),
       "--submission-output", str(submissionPath),
       "--encoding", "utf-8-sig",
     ]
@@ -225,6 +239,77 @@ def testInferenceWriterDoesNotSaveWhenValidatorFails(tmp_path):
     write_submission_after_validation(brokenSubmission, sampleSubmission, outputPath)
 
   assert not outputPath.exists()
+
+
+def testDefaultModelTypeStaysRandomForest(tmp_path):
+  """기본값은 계약이다. 기존 실행 명령이 조용히 다른 모델을 학습하면 registry의 과거
+  행과 비교할 수 없다."""
+  paths = createRegisteredModelFiles(tmp_path)
+  metadata = json.loads(paths["metadata"].read_bytes().decode("utf-8"))
+
+  assert metadata["model"]["model_type"] == "RandomForestBaselineBundle"
+  assert metadata["config"]["model_params"]["n_estimators"] == 4
+
+
+def testPooledTrainRunRecordsPooledBundleWithFixedHyperparameters(tmp_path):
+  pytest.importorskip("lightgbm")
+  from baram.gbm import LIGHTGBM_PARAMS
+
+  paths = createRegisteredModelFiles(tmp_path, modelType="lgbm_pooled")
+  metadata = json.loads(paths["metadata"].read_bytes().decode("utf-8"))
+  registry = pd.read_csv(paths["registry"], encoding="utf-8-sig")
+
+  assert paths["status"] == 0
+  assert metadata["model"]["model_type"] == "PooledBundle"
+  assert registry.iloc[0]["model_type"] == "PooledBundle"
+  # 고정 하이퍼파라미터가 그대로 실려야 registry 행이 실제로 돌린 설정을 가리킨다.
+  assert metadata["config"]["model_params"]["n_estimators"] == LIGHTGBM_PARAMS["n_estimators"]
+  assert metadata["config"]["model_params"]["num_leaves"] == LIGHTGBM_PARAMS["num_leaves"]
+  # `effective_model_params()`가 random_state를 --seed로 덮는다.
+  assert metadata["config"]["model_params"]["random_state"] == 42
+  # pooled는 모델이 하나지만 metadata는 target별 학습 행 수를 그대로 적어야 한다.
+  assert metadata["model"]["target_train_rows"]["kpx_group_1"] == 5
+  assert metadata["model"]["target_train_rows"]["kpx_group_3"] == 3
+  assert set(metadata["model"]["target_model_types"].values()) == {"LGBMRegressor"}
+
+
+def testPooledInferenceWritesValidatedSubmissionFromTheSameBundle(tmp_path):
+  """모델 종류를 인자로 받지 않는다 — 추론은 pickle이 무엇인지 보고 경로를 고른다."""
+  pytest.importorskip("lightgbm")
+  paths = createRegisteredModelFiles(tmp_path, modelType="lgbm_pooled")
+  inputs = makeInferenceInputs(tmp_path)
+  submissionPath = tmp_path / "submission.csv"
+
+  status = inferenceMain(
+    [
+      "--run",
+      "--model-input", str(paths["model"]),
+      "--model-metadata", str(paths["metadata"]),
+      "--run-registry", str(paths["registry"]),
+      "--sample-submission", str(inputs["sample"]),
+      "--ldaps-test", str(inputs["ldaps"]),
+      "--gfs-test", str(inputs["gfs"]),
+      "--submission-output", str(submissionPath),
+    ]
+  )
+
+  registry = pd.read_csv(paths["registry"], encoding="utf-8-sig")
+  row = registry.iloc[0]
+  submission = pd.read_csv(submissionPath, encoding="utf-8-sig")
+  assert status == 0
+  assert row["status"] == "submission_validated"
+  assert row["submission_sha256"] == hashlib.sha256(submissionPath.read_bytes()).hexdigest()
+  assert len(submission) == EXPECTED_SUBMISSION_ROWS
+  for target, capacity in CAPACITY_KWH.items():
+    assert submission[target].between(0, capacity).all()
+
+
+def testPooledRefusesRandomForestHyperparameterArguments():
+  """조용히 무시하면 사용자는 자기가 준 값이 반영됐다고 믿는다."""
+  for argument in (["--n-estimators", "4"], ["--n-jobs", "1"]):
+    with pytest.raises(SystemExit) as excinfo:
+      trainMain(["--model-type", "lgbm_pooled", *argument])
+    assert excinfo.value.code == 2
 
 
 def testInferenceWriterUsesValidatedCanonicalBytesForLedgerHash(tmp_path):

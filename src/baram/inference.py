@@ -14,6 +14,8 @@ import pandas as pd
 from baram.baseline import build_submission
 from baram.baseline import predict_random_forest_baseline
 from baram.feature_pipeline import build_test_features
+from baram.gbm import PooledBundle
+from baram.gbm import predict_pooled_bundle
 from baram.registry import default_metadata_path
 from baram.registry import feature_set_from_metadata
 from baram.registry import load_registered_model_artifact
@@ -83,6 +85,17 @@ def _validate_output_paths(args):
     raise ValueError(f"submission output이 입력/registry 경로와 충돌합니다: {collisions}")
 
 
+def _predict_with_bundle(bundle, inference_matrix):
+  """bundle 종류에 맞는 예측 경로를 고른다.
+
+  **모델 종류를 CLI 인자로 받지 않는다.** metadata에 적힌 것과 pickle에 담긴 것이
+  갈릴 수 있는 자리를 만들지 않기 위해서다 — 무엇으로 예측할지는 bundle 자신이 안다.
+  """
+  if isinstance(bundle, PooledBundle):
+    return predict_pooled_bundle(bundle, inference_matrix)
+  return predict_random_forest_baseline(bundle, inference_matrix)
+
+
 def run_inference(args):
   _validate_output_paths(args)
   bundle, metadata = load_registered_model_artifact(
@@ -110,7 +123,7 @@ def run_inference(args):
       f"inference feature 순서가 model metadata와 일치하지 않습니다 "
       f"(피처셋={feature_set.name})"
     )
-  predictions = predict_random_forest_baseline(bundle, inference_matrix)
+  predictions = _predict_with_bundle(bundle, inference_matrix)
   submission = build_submission(sample_submission, predictions)
   artifact = build_validated_submission_artifact(
     submission,

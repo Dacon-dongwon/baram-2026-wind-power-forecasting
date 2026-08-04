@@ -18,6 +18,9 @@ from baram.baseline import train_random_forest_baseline
 from baram.feature_config import DEFAULT_FEATURE_SET, FEATURE_SETS, resolve_feature_set
 from baram.feature_pipeline import build_train_features
 from baram.features.turbine_metadata import load_turbine_locations
+from baram.gbm import LIGHTGBM_PARAMS
+from baram.gbm import make_lightgbm
+from baram.gbm import train_pooled_bundle
 from baram.registry import (
   append_run_registry_entry,
   build_model_artifact,
@@ -28,6 +31,20 @@ from baram.registry import (
   save_model_artifact,
 )
 from baram.reproducibility import BaselineRunConfig
+
+
+# 학습 가능한 모델. 기본값을 바꾸지 않는 것이 계약이다 — 기존 실행 명령이 조용히
+# 다른 모델을 학습하면 registry의 과거 행과 비교할 수 없다.
+MODEL_TYPE_RF = "rf"
+MODEL_TYPE_LGBM_POOLED = "lgbm_pooled"
+MODEL_TYPES = (MODEL_TYPE_RF, MODEL_TYPE_LGBM_POOLED)
+DEFAULT_MODEL_TYPE = MODEL_TYPE_RF
+
+# RandomForest 전용 인자의 기본값. CLI 기본값을 None으로 두고 여기서 채우는 이유는
+# "사용자가 지정했는가"를 구분하기 위해서다 — lgbm_pooled는 하이퍼파라미터가 고정이라
+# (노트북 15 Decision Box ㉔) 이 인자들을 받으면 조용히 무시하는 대신 실패시킨다.
+DEFAULT_N_ESTIMATORS = 120
+DEFAULT_N_JOBS = -1
 
 
 def build_parser():
@@ -57,10 +74,27 @@ def build_parser():
     type=Path,
     help="공식 info.xlsx 경로. 공간 pooling을 쓰는 피처셋이면 필수입니다",
   )
+  parser.add_argument(
+    "--model-type",
+    choices=sorted(MODEL_TYPES),
+    default=DEFAULT_MODEL_TYPE,
+    help=(
+      f"학습할 모델 (기본값 {DEFAULT_MODEL_TYPE}). "
+      "lgbm_pooled는 설계서 04 M3의 pooled GBM이며 세 그룹을 한 모델로 학습합니다"
+    ),
+  )
   parser.add_argument("--created-at-kst", help="재현용 KST 실행 시각. 기본값은 현재 시각입니다.")
-  parser.add_argument("--seed", type=int, default=42, help="RandomForest random_state")
-  parser.add_argument("--n-estimators", type=int, default=120, help="RandomForest tree 개수")
-  parser.add_argument("--n-jobs", type=int, default=-1, help="RandomForest n_jobs")
+  parser.add_argument("--seed", type=int, default=42, help="모델 random_state")
+  parser.add_argument(
+    "--n-estimators",
+    type=int,
+    help="RandomForest tree 개수 (기본값 120). lgbm_pooled에서는 지정할 수 없습니다",
+  )
+  parser.add_argument(
+    "--n-jobs",
+    type=int,
+    help="RandomForest n_jobs (기본값 -1). lgbm_pooled에서는 지정할 수 없습니다",
+  )
   parser.add_argument("--split-name", help="local validation split 이름")
   parser.add_argument("--train-start-kst", help="local validation 학습 시작 시각")
   parser.add_argument("--train-end-kst", help="local validation 학습 종료 시각")
@@ -70,6 +104,27 @@ def build_parser():
   parser.add_argument("--one-minus-nmae", type=float, help="local 1-NMAE")
   parser.add_argument("--ficr", type=float, help="local FICR")
   return parser
+
+
+def _require_model_options(parser, args):
+  """모델 종류와 하이퍼파라미터 인자의 조합을 검사한다.
+
+  `lgbm_pooled`의 하이퍼파라미터는 `gbm.LIGHTGBM_PARAMS`에 고정돼 있다. fold 성적을
+  보고 조정하면 그 fold가 검증셋이 아니라 학습셋이 되기 때문이다(노트북 15 ㉔).
+  CLI에서 조용히 무시하면 사용자는 자기가 준 값이 반영됐다고 믿는다 — 그래서 막는다.
+  """
+  if args.model_type != MODEL_TYPE_LGBM_POOLED:
+    return
+  supplied = [
+    name
+    for name, value in (("--n-estimators", args.n_estimators), ("--n-jobs", args.n_jobs))
+    if value is not None
+  ]
+  if supplied:
+    parser.error(
+      f"{MODEL_TYPE_LGBM_POOLED}의 하이퍼파라미터는 gbm.LIGHTGBM_PARAMS에 고정돼 있습니다. "
+      f"지정할 수 없는 인자: {', '.join(supplied)}"
+    )
 
 
 def _require_paths(parser, args):
@@ -149,6 +204,29 @@ def resolve_training_feature_set(args):
   return resolved, turbine_locations
 
 
+def _build_run_config(args):
+  """모델 종류에 맞는 `model_params`로 run config를 만든다.
+
+  `model_params`는 `config_sha256`에 들어가고 그 해시가 `run_id`에 들어간다. 그래서
+  pooled 실행에 RandomForest 인자를 적어 두면 registry가 실제로 돌린 것과 다른 설정을
+  가리키게 된다.
+  """
+  if args.model_type == MODEL_TYPE_LGBM_POOLED:
+    # 고정 하이퍼파라미터를 그대로 싣는다. `effective_model_params()`가 `random_state`를
+    # `--seed`로 덮으므로 seed만 CLI에서 움직인다.
+    model_params = dict(LIGHTGBM_PARAMS)
+  else:
+    model_params = {
+      "n_estimators": DEFAULT_N_ESTIMATORS if args.n_estimators is None else args.n_estimators,
+      "n_jobs": DEFAULT_N_JOBS if args.n_jobs is None else args.n_jobs,
+    }
+  return BaselineRunConfig(
+    experiment_id=args.experiment_id,
+    seed=args.seed,
+    model_params=model_params,
+  )
+
+
 def run_train(args):
   metadata_output = _validate_output_paths(args)
   resolved_feature_set, turbine_locations = resolve_training_feature_set(args)
@@ -168,21 +246,24 @@ def run_train(args):
     X=build.matrix,
     weather=pd.DataFrame(),
   )
-  config = BaselineRunConfig(
-    experiment_id=args.experiment_id,
-    seed=args.seed,
-    model_params={
-      "n_estimators": args.n_estimators,
-      "n_jobs": args.n_jobs,
-    },
-  )
-  bundle = train_random_forest_baseline(
-    train_features.X,
-    train_features.frame,
-    model_params=config.effective_model_params(),
-    target_feature_columns=build.target_feature_columns,
-    spatial_poolers=build.spatial_poolers,
-  )
+  config = _build_run_config(args)
+  if args.model_type == MODEL_TYPE_LGBM_POOLED:
+    params = config.effective_model_params()
+    bundle = train_pooled_bundle(
+      train_features.X,
+      train_features.frame,
+      target_feature_columns=build.target_feature_columns,
+      make_estimator=lambda: make_lightgbm(**params),
+      spatial_poolers=build.spatial_poolers,
+    )
+  else:
+    bundle = train_random_forest_baseline(
+      train_features.X,
+      train_features.frame,
+      model_params=config.effective_model_params(),
+      target_feature_columns=build.target_feature_columns,
+      spatial_poolers=build.spatial_poolers,
+    )
   data_profile = build_training_data_profile(
     train_labels=train_labels,
     ldaps_train=ldaps_train,
@@ -237,6 +318,9 @@ def run_train(args):
 def main(argv=None):
   parser = build_parser()
   args = parser.parse_args(argv)
+  # 모델 인자 검사는 --run 앞에 둔다. dry-run으로 명령을 점검하는 것이 이 CLI의 용법이라
+  # 잘못된 조합은 그때 드러나야 한다.
+  _require_model_options(parser, args)
   if not args.run:
     print("BARAM train dry-run: no model file or outputs will be created.")
     return 0
