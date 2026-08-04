@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM 채점 대상 정렬 학습 실행 결과 로그</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  pre { background:#0b0d11; border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; font-size:.85rem; }
+  .num { font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>채점 대상 정렬 학습 실행 — 확정인데도 채택이 아니다</h1>
+  <div class="sub">2026-08-04 KST · 노트북 17 실행 (로컬 22코어 · 커밋 <code>9589f65</code> · 학습 85회 2,823s) · 커밋 <code>2e342d0</code> <code>6c0ac33</code> · 설계서 04 · 06 v1.6</div>
+
+  <div class="panel">
+    <h2>판정 — 과학은 통과, 운영은 전환 없음</h2>
+    <p>Decision Box ㉜·㉝은 <strong>실행 전에 등록</strong>돼 있었고 판정 문장은 노트북 41번 셀의 코드가 만든다.
+    이 작업에서 사람이 한 것은 그 출력을 설계서로 옮긴 것뿐이다.</p>
+
+    <div class="decision">
+      <p style="margin:0"><strong>㉜ 과학 판정 — 두 질문 모두 우위 확정.</strong>
+      정렬 단독 <code>C1</code> = <span class="num">+0.010191</span>(문턱의 2.83배 · 부호 9/9 · bootstrap P 0.999~1.000),
+      정렬 위의 보정 <code>C2</code> = <span class="num">+0.010161</span>(문턱의 2.82배 · 부호 9/9 · P&gt;0.95가 8/9).</p>
+    </div>
+
+    <div class="bad">
+      <p style="margin:0"><strong>㉝ 운영 판정 — (A) 전환하지 않는다.</strong>
+      항등식 <code>C3(A) = C1 + C2 − C5</code>가 요구한 <code>C1 + C2 &gt; 0.028122</code>에 실측 <span class="num">+0.020352</span>로
+      <strong>미달(여유 −0.007770)</strong>. <code>C3(A)</code> 평균 <span class="num">−0.004170</span> · 부호 2/9로 조건 ②③④가 모두 실패한다.
+      작업 모델은 <code>full</code>(정렬 없음) + <code>bias_metric</code> 그대로다.</p>
+    </div>
+
+    <h2>예고했던 결말이 아니었다</h2>
+    <p>작성 시점에 가장 그럴듯하다고 적었던 결말은 <strong>"정렬이 보정의 몫을 흡수한다"</strong>(<code>C1</code> 크고
+    <code>C2</code> 작고 <code>C3 ≈ 0</code>)였다. 실측은 그게 아니다 — <strong><code>C1</code>과 <code>C2</code>가 거의 같은 크기이고
+    둘 다 확정이다.</strong> 정렬 뒤에도 보정이 값을 거의 그대로 더 가져간다.</p>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>비교</th><th>Δ 평균</th><th>최소</th><th>부호</th><th>판정</th></tr></thead>
+      <tbody>
+        <tr><td><code>C1</code> 정렬 단독 (<code>A+none − full+none</code>)</td><td class="num">+0.010191</td><td class="num">+0.005305</td><td>9/9</td><td>우위 확정</td></tr>
+        <tr><td><code>C2</code> 정렬 위의 보정 (<code>A+bias − A+none</code>)</td><td class="num">+0.010161</td><td class="num">+0.001701</td><td>9/9</td><td>우위 확정</td></tr>
+        <tr><td><code>C5</code> 통제군 보정 (M6가 잰 값)</td><td class="num">+0.024522</td><td class="num">+0.017312</td><td>9/9</td><td>대조 — 노트북 16과 <span class="num">0.000000</span> 차</td></tr>
+        <tr><td><code>C3(A)</code> 운영 (<code>A+bias − full+bias</code>)</td><td class="num">−0.004170</td><td class="num">−0.008865</td><td>2/9</td><td><strong>미확정 — 전환 없음</strong></td></tr>
+        <tr><td><code>C3(B)</code> 가중 0.25 운영</td><td class="num">+0.000554</td><td class="num">−0.002089</td><td>3/9</td><td>미확정 — 게이트 실패</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <p><strong>같은 편향을 두 방향에서 건드리는데 합이 한쪽만 쓰는 것보다 작다.</strong> 진단 1-b가 그 이유를 보인다 —
+    통제군의 예측 수준별 잔차 곡선은 분위당 <span class="num">−0.011388</span>로 뚜렷이 감소하는데(저출력 절단 우세)
+    정렬 후에는 <span class="num">−0.002136</span>으로 평평해진다. <strong>평평한 잔차는 상수 보정이 가장 잘 듣는 모양</strong>이다.
+    정렬은 예측 분포 전체를 위로 옮기는 반면 보정은 채점 집합에서 최적인 상수를 직접 고르므로,
+    목적함수에 더 가까이 있는 쪽이 더 많이 가져간다.</p>
+
+    <h2>서사는 살아남았다 — 진단 3</h2>
+    <p>이 노트북에서 서사를 뒤집을 수 있는 유일한 진단이었다. 계단을 모르는 <code>bias_mae</code>를 정렬 뒤에 재fit해서
+    <code>b</code>가 그대로 남으면, 원인이 평가 행 필터가 아니라는 뜻이므로 설계서 06 5.5절을 다시 써야 했다.</p>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>학습 창</th><th><code>b</code> 통제군</th><th><code>b</code> 정렬(A)</th><th>비율</th></tr></thead>
+      <tbody>
+        <tr><td><code>W_2022_2023</code></td><td class="num">+0.032</td><td class="num">−0.006</td><td class="num">0.188</td></tr>
+        <tr><td><code>W_2023</code></td><td class="num">+0.036</td><td class="num">−0.001</td><td class="num">0.028</td></tr>
+        <tr><td><code>W_2023_2024H1</code></td><td class="num">+0.036</td><td class="num">−0.005</td><td class="num">0.139</td></tr>
+        <tr><td><code>W_2022_2023H1</code></td><td class="num">+0.035</td><td class="num">+0.004</td><td class="num">0.114</td></tr>
+        <tr><td><code>W_2024</code></td><td class="num">+0.060</td><td class="num">+0.031</td><td class="num">0.517</td></tr>
+        <tr><td><code>W_2022</code></td><td class="num">+0.051</td><td class="num">+0.006</td><td class="num">0.118</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <div class="decision">
+      <p style="margin:0"><strong>흡수 — 정렬이 <code>b</code>를 82% 걷어냈다</strong>(<code>|b_A| / |b_full|</code> 평균 <span class="num">0.184</span>,
+      여섯 창 중 넷은 부호까지 뒤집힘). 서사 "원인은 채점 행 필터"가 유지된다.</p>
+    </div>
+
+    <h2>처음 잰 것 둘</h2>
+    <ul>
+      <li><strong>시드 잡음 바닥.</strong> 창 3 × arm 2 × 시드 3 = 12회 학습으로 <code>sigma_seed</code> = <span class="num">0.001741</span>,
+        순위 문턱 <span class="num">0.0036</span>의 <strong>0.48배</strong>다. 문턱이 시드 재현성보다 엄격한 눈금이라는 확인이며,
+        <code>A</code>·<code>B</code>를 동급 후보로 둔 절차의 max-of-2 낙관 편향 기댓값 <span class="num">+0.000982</span>도 함께 실었다</li>
+      <li><strong>비채점 구간의 가격표.</strong> 정렬(<code>A</code>)은 비채점 행 NMAE를 <strong>+192.3%</strong> 올리고 전 행을 채점한다는
+        반사실 점수를 <span class="num">−0.023529</span> 떨어뜨린다. 대회 점수는 이 행들을 보지 않으므로 판정에 넣지 않았지만
+        <strong>실사용 예측기로 쓸 때의 대가</strong>로 기록했다. 가중 0.25(<code>B</code>)는 <strong>+24.9%</strong> · <span class="num">−0.000466</span>으로 훨씬 싸다</li>
+    </ul>
+
+    <h2>전제 게이트 다섯 — 전부 통과</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>게이트</th><th>결과</th><th>무엇을 지키는가</th></tr></thead>
+      <tbody>
+        <tr><td>F0 재현 (1e-09)</td><td>통과</td><td><code>rf_spatial</code> = <span class="num">0.5924854297224146</span>로 노트북 14·15와 절대 차이 0</td></tr>
+        <tr><td>arm 간 학습 행 수 동일</td><td>통과</td><td>㉚의 "행을 지우지 않는다"가 여섯 창 전부에서 지켜졌다</td></tr>
+        <tr><td>등록한 가중 그대로 투입</td><td>통과</td><td>arm 정의가 코드에서 바뀌지 않았다</td></tr>
+        <tr><td>terms·프레임 경로 일치</td><td>통과</td><td>최대 차이 <span class="num">1.11e-16</span> — 노트북 숫자와 제출물이 같은 것을 가리킨다</td></tr>
+        <tr><td>항등식 <code>C3(A) = C1 + C2 − C5</code></td><td>통과</td><td>최대 오차 <span class="num">0.00e+00</span> — 요구 수준 계산의 전제</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <h2>이 작업이 문서에 옮긴 것</h2>
+    <ul>
+      <li><strong>설계서 04 7.1절</strong> — M7을 "완료 — 전환하지 않음"으로 닫고 결과 문단 신설.
+        단계표에 <strong>M8(제출 배관)</strong>을 추가하고 M4·M5를 "M8 뒤로 미룸"으로 고쳤다</li>
+      <li><strong>설계서 06 5.4절 판정표</strong> — <code>C1</code>·<code>C2</code>·<code>C3(A)</code>·<code>C3(B)</code> 네 행 추가.
+        그 아래에 이 네 행이 앞의 행들과 <strong>읽는 법이 다르다</strong>는 것을 적었다 — 독립 후보가 아니라 항등식으로 묶여 있어
+        운영에 반영되는 것은 <code>C3</code>뿐이다. 0절 요약표에 <strong>"확정 ≠ 채택"</strong> 행을 넣었다</li>
+      <li><strong>설계서 06 5.5절</strong> — M7 실측 반영. 서사 유지, 정렬이 보정을 대체하지 못하는 이유, 비채점 구간 가격표</li>
+      <li><code>pending_execution.txt</code>의 17번 줄 삭제. 등록제는 양방향이라 실행 후에도 남아 있으면 무결성 검사가 실패한다</li>
+    </ul>
+
+    <h2>M8 설계 — 제출물이 M0 세대에 멈춰 있다</h2>
+    <div class="warn">
+      <p style="margin:0"><code>run_registry.csv</code>의 제출 2건은 <strong>둘 다 <code>RandomForestBaselineBundle</code></strong>이다.
+      그 뒤로 확정 판정을 받은 <code>lgbm_pooled</code>(+0.009039)와 <code>bias_metric</code>(+0.024522)이 제출 경로에 없다 —
+      <code>train.py</code>·<code>inference.py</code>가 RandomForest 전용이고 <code>gbm.run_window_pooled</code>는 모델을 저장하지 않는
+      fold 실험용 함수이기 때문이다.</p>
+    </div>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>구성</th><th>F0 로컬</th><th>제출한 S2 대비</th></tr></thead>
+      <tbody>
+        <tr><td><strong>S2 제출본</strong> RF + <code>spatial_idw2_all_group</code></td><td class="num">0.592485</td><td>— (Public <span class="num">0.606374</span>)</td></tr>
+        <tr><td><code>lgbm_pooled</code> + 무보정</td><td class="num">0.605139</td><td class="num">+0.012654</td></tr>
+        <tr><td><code>lgbm_pooled</code> + <code>bias_metric</code></td><td class="num"><strong>0.629675</strong></td><td class="num"><strong>+0.037190</strong> (문턱의 10.3배)</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <p>F0 재현 게이트가 <code>rf_spatial</code>을 <code>run_registry.csv</code>의 S2 로컬 점수와 <strong>소수점 열 자리까지 같게</strong> 냈으므로
+    위 세 줄은 같은 눈금 위에 있다. S2의 local↔Public 오프셋이 <span class="num">+0.013889</span>였다는 것만 덧붙여 둔다 —
+    <strong>외삽하지 않는다</strong>(설계서 06 5.3절).</p>
+
+    <ul>
+      <li><strong>블록 1 — GBM 배관.</strong> 학습/예측을 분리한 bundle과 <code>train.py --model-type lgbm_pooled</code>.
+        <code>run_window_pooled</code>는 <strong>건드리지 않고</strong> 두 경로가 같은 예측을 내는지 테스트로 지킨다 —
+        흔들리면 노트북 15·16·17의 판정 근거가 통째로 무효가 된다</li>
+      <li><strong>블록 2 — 보정 배관.</strong> <code>b</code>는 전체 학습 창(2022-01-01~2024-12-31) 내부
+        <code>inner_oof_blocks(4)</code>에서만 fit한다. 노트북 16·17이 fold 안에서 한 것과 <strong>정확히 같은 절차</strong>이며
+        설계서 06 2.2절(test로 fit 금지)이 그 이유다.
+        좁은 그리드(<code>±0.060</code>)와 확장 그리드(<code>±0.12</code>)를 <strong>둘 다 fit해 잘림 여부를 기록</strong>하고,
+        <strong>제출은 fold 판정을 통과한 좁은 쪽으로</strong> 한다</li>
+      <li><strong>블록 3 — 노트북 18 검수.</strong> 2025 예측 생성, 2024 대비 분포 비교, <code>b</code> 상한 진단 그림,
+        Decision Box ㉞, S3·S4 CSV + validator + ledger 행</li>
+      <li><strong>블록 4 — 제출·회수.</strong> 버튼은 사람이 누른다. Public 점수를 받아 ledger와 06 5.3절에 반입</li>
+    </ul>
+
+    <p><strong>제출 슬롯은 두 장이다</strong> — <code>S3 = lgbm_pooled + bias_metric</code>, <code>S4 = lgbm_pooled 무보정</code>.
+    이것은 "후보를 하나씩 리더보드에 물어보는" 것과 다르다: 둘의 Public 차가 로컬 <code>C5</code>(+0.024522)와 같은 방향·비슷한
+    크기인지를 재는 <strong>단일 가설 검정</strong>이고, <code>b</code>가 2025 분포에서도 유효하다는 가정은 학습 창이 2022~2024뿐이라
+    로컬 fold로 확인할 수 없다. <strong>슬롯을 아끼는 이유는 1일 5회 한도가 아니라 설계서 06 5.4절의 자동 선택이다.</strong></p>
+
+    <h2>검증</h2>
+    <ul>
+      <li><code>python -m pytest -q</code> — <strong>342 passed</strong> (src 변경 없음, 기준선 유지)</li>
+      <li><code>python scripts/check_notebook_integrity.py</code> — <strong>18개 통과</strong>, 실행 대기 <strong>0개</strong>
+        (17번이 "실행됨"으로 바뀌면서 등록부가 비었다)</li>
+    </ul>
+
+    <h2>다음</h2>
+    <div class="warn">
+      <p style="margin:0"><strong>GitHub 계정 정지가 이어지고 있어 push·PR을 쓸 수 없다.</strong> 브랜치
+      <code>feature/mygithub05253-m7-results</code>에서 작업하고 로컬 <code>main</code>에 <code>merge --ff-only</code>로 반영한다.
+      원격 반영은 계정이 풀린 뒤 일괄로 한다.</p>
+    </div>
+    <ul>
+      <li><strong>M8 블록 1 — GBM 제출 배관.</strong> 게이트는 F0 재현 <span class="num">0.605139</span>(1e-09)</li>
+      <li>마감 <strong>2026-08-14 10:00 KST</strong>. 남은 10일 중 배관에 쓰는 시간이 M4·M5보다 앞선 이유는
+        <strong>배관이 없으면 이후 어떤 개선도 제출되지 않기 때문</strong>이다</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
