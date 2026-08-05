@@ -95,6 +95,41 @@ class SpatialPoolingConfig:
 
 
 @dataclass(frozen=True)
+class PhysicsConfig:
+  """P1 물리 파생 블록 스위치. 설계서 08 3절의 arm 하나에 대응한다.
+
+  세 블록의 노출 컬럼은 서로 겹치지 않는다. 겹치면 어느 기전이 값을 했는지
+  판정할 수 없기 때문이다.
+
+    shear   P1a 전단지수·hub-height 풍속 (원시 격자)
+    density P1b 공기밀도·풍력밀도       (원시 격자)
+    spread  P1c source spread           (집계 시간축)
+
+  셋 다 끄는 것은 `physics=None`과 전처리 의미가 같으므로 거부한다. 같은 전처리에
+  서로 다른 hash가 생기면 sha256이 식별하는 대상이 흔들린다.
+  """
+
+  shear: bool = False
+  density: bool = False
+  spread: bool = False
+
+  def __post_init__(self):
+    _require_bool(self.shear, "shear")
+    _require_bool(self.density, "density")
+    _require_bool(self.spread, "spread")
+    if not (self.shear or self.density or self.spread):
+      raise ValueError(
+        "PhysicsConfig는 shear·density·spread 중 하나 이상을 켜야 합니다. "
+        "물리 파생을 끄려면 physics=None을 쓰세요"
+      )
+
+  @property
+  def uses_raw_grid(self):
+    """원시 격자 행에서 파생하는 블록을 쓰는지 여부."""
+    return self.shear or self.density
+
+
+@dataclass(frozen=True)
 class FeatureSetConfig:
   """train/inference가 공유하는 피처 조합 계약."""
 
@@ -104,6 +139,7 @@ class FeatureSetConfig:
   wind_vector: bool = False
   spatial: SpatialPoolingConfig | None = None
   calendar: bool = True
+  physics: PhysicsConfig | None = None
 
   def __post_init__(self):
     if not isinstance(self.name, str) or not self.name.strip():
@@ -121,11 +157,31 @@ class FeatureSetConfig:
       raise TypeError(
         f"spatial은 SpatialPoolingConfig 또는 None이어야 합니다: {type(self.spatial).__name__}"
       )
+    if self.physics is not None:
+      if not isinstance(self.physics, PhysicsConfig):
+        raise TypeError(
+          f"physics는 PhysicsConfig 또는 None이어야 합니다: {type(self.physics).__name__}"
+        )
+      # 물리 파생은 전부 windvec_* 풍속을 입력으로 쓴다(설계서 08 8.3절).
+      if not self.wind_vector:
+        raise ValueError(
+          "physics 파생은 windvec_* 풍속을 입력으로 쓰므로 wind_vector가 필요합니다"
+        )
+      # source spread는 집계 평균 축에서만 정의된다(설계서 08 3.3절).
+      if self.physics.spread and "mean" not in self.statistics:
+        raise ValueError(
+          "source spread는 집계 평균 축에서 정의되므로 statistics에 mean이 필요합니다"
+        )
 
   @property
   def uses_spatial(self):
     """공간 pooling을 쓰는지 여부. True면 터빈 좌표가 반드시 필요하다."""
     return self.spatial is not None
+
+  @property
+  def uses_physics(self):
+    """P1 물리 파생을 쓰는지 여부."""
+    return self.physics is not None
 
 
 @dataclass(frozen=True)
@@ -178,6 +234,11 @@ def feature_set_to_dict(config):
   """hash와 metadata 기록에 쓰는 정규화 dict를 만든다.
 
   float는 포맷 문자열로 고정해 플랫폼별 repr 차이가 hash를 흔들지 않게 한다.
+
+  `physics`가 None이면 **키 자체를 생략한다.** `spatial`이 None일 때
+  `"spatial": null`을 그대로 싣는 규약과 다르지만, 무조건 넣으면 기존 프리셋 4종의
+  sha256이 전부 바뀌어 이미 제출한 S3·S4 sidecar의 `resolved_sha256`을 새 코드로
+  재현할 수 없게 된다. 하위 호환이 그 일관성보다 비싸다(설계서 08 8.1절).
   """
   if not isinstance(config, FeatureSetConfig):
     raise TypeError("config는 FeatureSetConfig여야 합니다")
@@ -188,7 +249,7 @@ def feature_set_to_dict(config):
       "idw_power": format(config.spatial.idw_power, _FLOAT_FORMAT),
       "scope": config.spatial.scope,
     }
-  return {
+  payload = {
     "name": config.name,
     "statistics": list(config.statistics),
     "include_lead": config.include_lead,
@@ -196,6 +257,13 @@ def feature_set_to_dict(config):
     "spatial": spatial,
     "calendar": config.calendar,
   }
+  if config.physics is not None:
+    payload["physics"] = {
+      "shear": config.physics.shear,
+      "density": config.physics.density,
+      "spread": config.physics.spread,
+    }
+  return payload
 
 
 def feature_set_canonical_json(config):
@@ -220,7 +288,10 @@ def feature_set_sha256(config):
 
 
 def feature_set_from_dict(payload):
-  """`feature_set_to_dict`의 역변환. metadata sidecar에서 config를 복원한다."""
+  """`feature_set_to_dict`의 역변환. metadata sidecar에서 config를 복원한다.
+
+  `physics` 키가 아예 없는 payload도 읽어야 한다 — S3·S4 sidecar가 그런 payload다.
+  """
   if not isinstance(payload, dict):
     raise TypeError("피처셋 payload는 매핑이어야 합니다")
   spatial_payload = payload.get("spatial")
@@ -231,6 +302,14 @@ def feature_set_from_dict(payload):
       idw_power=float(spatial_payload["idw_power"]),
       scope=spatial_payload["scope"],
     )
+  physics_payload = payload.get("physics")
+  physics = None
+  if physics_payload is not None:
+    physics = PhysicsConfig(
+      shear=bool(physics_payload["shear"]),
+      density=bool(physics_payload["density"]),
+      spread=bool(physics_payload["spread"]),
+    )
   return FeatureSetConfig(
     name=payload["name"],
     statistics=tuple(payload["statistics"]),
@@ -238,6 +317,7 @@ def feature_set_from_dict(payload):
     wind_vector=bool(payload["wind_vector"]),
     spatial=spatial,
     calendar=bool(payload["calendar"]),
+    physics=physics,
   )
 
 
@@ -271,6 +351,23 @@ def _merge_spatial(base, override):
   return SpatialPoolingConfig(**merged)
 
 
+def _merge_physics(base, override):
+  """physics만 부분 병합한다. None을 주면 물리 파생을 끈다."""
+  if override is None:
+    return None
+  if not isinstance(override, dict):
+    raise ValueError("physics 오버라이드는 매핑이거나 null이어야 합니다")
+  _require_known_keys(override, ("shear", "density", "spread"), "physics 오버라이드")
+
+  merged = (
+    {}
+    if base is None
+    else {"shear": base.shear, "density": base.density, "spread": base.spread}
+  )
+  merged.update(override)
+  return PhysicsConfig(**merged)
+
+
 def load_feature_set_config(config_path):
   """`extends` 기반 YAML 오버라이드를 해석해 최종 config를 만든다."""
   path = Path(config_path)
@@ -290,7 +387,15 @@ def load_feature_set_config(config_path):
   overrides = document.get("overrides") or {}
   if not isinstance(overrides, dict):
     raise ValueError("overrides는 매핑이어야 합니다")
-  allowed = ("name", "statistics", "include_lead", "wind_vector", "spatial", "calendar")
+  allowed = (
+    "name",
+    "statistics",
+    "include_lead",
+    "wind_vector",
+    "spatial",
+    "calendar",
+    "physics",
+  )
   _require_known_keys(overrides, allowed, "overrides")
 
   values = {
@@ -303,6 +408,11 @@ def load_feature_set_config(config_path):
       _merge_spatial(base.spatial, overrides["spatial"])
       if "spatial" in overrides
       else base.spatial
+    ),
+    "physics": (
+      _merge_physics(base.physics, overrides["physics"])
+      if "physics" in overrides
+      else base.physics
     ),
   }
   return FeatureSetConfig(**values)
@@ -331,6 +441,7 @@ __all__ = [
   "DEFAULT_FEATURE_SET",
   "FEATURE_SETS",
   "FeatureSetConfig",
+  "PhysicsConfig",
   "ResolvedFeatureSet",
   "SPATIAL_SCOPES",
   "SpatialPoolingConfig",

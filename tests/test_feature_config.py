@@ -6,14 +6,47 @@ from baram.feature_config import (
   DEFAULT_FEATURE_SET,
   FEATURE_SETS,
   FeatureSetConfig,
+  PhysicsConfig,
   ResolvedFeatureSet,
   SPATIAL_SCOPES,
   SpatialPoolingConfig,
+  feature_set_canonical_json,
+  feature_set_from_dict,
   feature_set_sha256,
   feature_set_to_dict,
   get_feature_set,
   resolve_feature_set,
 )
+
+
+# 2026-08-05 실측 — physics 도입 **이전**의 값이다. 이 넷이 흔들리면 이미 제출한
+# S3·S4 sidecar의 resolved_sha256을 새 코드로 재현할 수 없게 된다(설계서 08 8.1절).
+PROMOTED_FEATURE_SET_SHA256 = {
+  "official_mean": "c986efb8ab553da570099cbdc52771869032f039f39f5b99fd310bdbc731e423",
+  "expanded_vector": "3adc1340a4a6a5d0a31e2054bd5319a46b28d3896e90666133e621439dc25de2",
+  "spatial_idw2_all_group": "241bcf22fa05dde46b9da5d1d4bd1295f5762577909db9d06b9bc8ff0c939df9",
+  "spatial_nearest_own_group": "ab77253531ca4c8ec8e5a51a726a4a804a9e0fecd007fa638804794a88e5683f",
+}
+OFFICIAL_MEAN_CANONICAL_JSON = (
+  '{"calendar":true,"include_lead":true,"spatial":null,'
+  '"statistics":["mean"],"wind_vector":false}'
+)
+
+
+def spatialPreset(**overrides):
+  """spatial_idw2_all_group에 일부 필드만 바꾼 config를 만든다."""
+  base = get_feature_set("spatial_idw2_all_group")
+  values = {
+    "name": base.name,
+    "statistics": base.statistics,
+    "include_lead": base.include_lead,
+    "wind_vector": base.wind_vector,
+    "spatial": base.spatial,
+    "calendar": base.calendar,
+    "physics": base.physics,
+  }
+  values.update(overrides)
+  return FeatureSetConfig(**values)
 
 
 def writeYaml(tmp_path, text, name="override.yaml"):
@@ -165,6 +198,102 @@ class TestConfigHash:
     assert payload["spatial"] is None
 
 
+class TestPromotedHashRegression:
+  """이미 제출한 sidecar가 가리키는 hash를 못 박는다(설계서 08 8.1절)."""
+
+  @pytest.mark.parametrize("presetName", sorted(PROMOTED_FEATURE_SET_SHA256))
+  def test_승격된_프리셋의_sha256은_바뀌지_않는다(self, presetName):
+    assert feature_set_sha256(get_feature_set(presetName)) == (
+      PROMOTED_FEATURE_SET_SHA256[presetName]
+    )
+
+  def test_official_mean의_정규화_JSON_원문이_그대로다(self):
+    assert feature_set_canonical_json(get_feature_set("official_mean")) == (
+      OFFICIAL_MEAN_CANONICAL_JSON
+    )
+
+  def test_physics가_None이면_정규화_dict에_키가_없다(self):
+    for config in FEATURE_SETS.values():
+      assert config.physics is None
+      assert "physics" not in feature_set_to_dict(config)
+
+  def test_physics_키가_없는_payload도_읽는다(self):
+    """S3·S4 sidecar가 그런 payload다."""
+    payload = json.loads(
+      '{"name":"official_mean","statistics":["mean"],"include_lead":true,'
+      '"wind_vector":false,"spatial":null,"calendar":true}'
+    )
+    restored = feature_set_from_dict(payload)
+
+    assert restored.physics is None
+    assert feature_set_sha256(restored) == PROMOTED_FEATURE_SET_SHA256["official_mean"]
+
+
+class TestPhysicsConfig:
+  def test_세_블록_스위치를_갖는다(self):
+    physics = PhysicsConfig(shear=True, density=True, spread=True)
+    assert (physics.shear, physics.density, physics.spread) == (True, True, True)
+
+  def test_기본값은_전부_꺼져_있어서_거부된다(self):
+    with pytest.raises(ValueError, match="하나 이상"):
+      PhysicsConfig()
+
+  def test_bool이_아닌_스위치를_거부한다(self):
+    with pytest.raises(TypeError, match="shear"):
+      PhysicsConfig(shear=1)
+
+  def test_원시_격자_블록_여부를_알려준다(self):
+    assert PhysicsConfig(shear=True).uses_raw_grid is True
+    assert PhysicsConfig(density=True).uses_raw_grid is True
+    assert PhysicsConfig(spread=True).uses_raw_grid is False
+
+  def test_physics에_잘못된_타입을_거부한다(self):
+    with pytest.raises(TypeError, match="physics"):
+      spatialPreset(physics={"shear": True})
+
+  def test_wind_vector_없이는_거부한다(self):
+    with pytest.raises(ValueError, match="wind_vector"):
+      FeatureSetConfig(name="bad", physics=PhysicsConfig(shear=True))
+
+  def test_spread는_mean_통계를_요구한다(self):
+    with pytest.raises(ValueError, match="mean"):
+      FeatureSetConfig(
+        name="bad",
+        statistics=("std",),
+        wind_vector=True,
+        physics=PhysicsConfig(spread=True),
+      )
+
+  def test_arm마다_hash가_다르다(self):
+    arms = {
+      "control": spatialPreset(),
+      "p1a": spatialPreset(physics=PhysicsConfig(shear=True)),
+      "p1b": spatialPreset(physics=PhysicsConfig(density=True)),
+      "p1c": spatialPreset(physics=PhysicsConfig(spread=True)),
+      "p1d": spatialPreset(physics=PhysicsConfig(shear=True, density=True, spread=True)),
+    }
+    digests = {name: feature_set_sha256(config) for name, config in arms.items()}
+
+    assert len(set(digests.values())) == len(arms)
+    assert digests["control"] == PROMOTED_FEATURE_SET_SHA256["spatial_idw2_all_group"]
+
+  def test_physics를_켜면_정규화_dict에_키가_생긴다(self):
+    payload = feature_set_to_dict(spatialPreset(physics=PhysicsConfig(shear=True)))
+
+    assert payload["physics"] == {"shear": True, "density": False, "spread": False}
+
+  def test_dict_왕복에서_physics가_보존된다(self):
+    config = spatialPreset(physics=PhysicsConfig(shear=True, spread=True))
+    restored = feature_set_from_dict(feature_set_to_dict(config))
+
+    assert restored.physics == PhysicsConfig(shear=True, spread=True)
+    assert feature_set_sha256(restored) == feature_set_sha256(config)
+
+  def test_uses_physics는_None_여부를_따른다(self):
+    assert spatialPreset().uses_physics is False
+    assert spatialPreset(physics=PhysicsConfig(spread=True)).uses_physics is True
+
+
 class TestYamlOverride:
   def test_extends만_있으면_프리셋과_동일한_hash를_낸다(self, tmp_path):
     path = writeYaml(tmp_path, "extends: spatial_idw2_all_group\n")
@@ -237,6 +366,43 @@ class TestYamlOverride:
       "extends: expanded_vector\noverrides:\n  spatial:\n    idw_power: 1.0\n",
     )
     with pytest.raises(ValueError, match="methods"):
+      resolve_feature_set(config_path=path)
+
+  def test_physics를_YAML로_켤_수_있다(self, tmp_path):
+    path = writeYaml(
+      tmp_path,
+      "extends: spatial_idw2_all_group\noverrides:\n  physics:\n    shear: true\n",
+    )
+    resolved = resolve_feature_set(config_path=path)
+
+    assert resolved.config.physics == PhysicsConfig(shear=True)
+
+  def test_physics는_부분_병합한다(self, tmp_path):
+    path = writeYaml(
+      tmp_path,
+      "extends: spatial_idw2_all_group\n"
+      "overrides:\n  physics:\n    shear: true\n    spread: true\n",
+    )
+    resolved = resolve_feature_set(config_path=path)
+
+    assert resolved.config.physics == PhysicsConfig(shear=True, spread=True)
+
+  def test_physics를_null로_제거할_수_있다(self, tmp_path):
+    path = writeYaml(
+      tmp_path,
+      "extends: spatial_idw2_all_group\noverrides:\n  physics: null\n",
+    )
+    resolved = resolve_feature_set(config_path=path)
+
+    assert resolved.config.physics is None
+    assert resolved.sha256 == PROMOTED_FEATURE_SET_SHA256["spatial_idw2_all_group"]
+
+  def test_알_수_없는_physics_키를_거부한다(self, tmp_path):
+    path = writeYaml(
+      tmp_path,
+      "extends: spatial_idw2_all_group\noverrides:\n  physics:\n    shears: true\n",
+    )
+    with pytest.raises(ValueError, match="알 수 없는 키"):
       resolve_feature_set(config_path=path)
 
   def test_존재하지_않는_프리셋을_상속하면_거부한다(self, tmp_path):
