@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM 노트북 20 작성 — P1 물리·공간 피처 fold 판정 (M4)</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  .num { font-variant-numeric:tabular-nums; }
+  .ok { color:var(--done); }
+  .no { color:var(--bad); }
+  .chart { background:#0b0d11; border:1px solid var(--border); border-radius:8px; margin:14px 0 6px; }
+  .cap { color:var(--muted); font-size:.85rem; margin:0 0 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>노트북 20 작성 — 재기 전에 배관부터 다시 쟀다</h1>
+  <div class="sub">2026-08-05 KST · M4 구현 2단계(작성) · 브랜치 <code>feature/dev-dongwon05253-notebook-20-physical-feature-lab</code> · 커밋 <code>c0ac4f1</code> · 마감까지 <strong>8일 16시간</strong></div>
+
+  <div class="panel">
+    <h2>무엇을 했나</h2>
+    <p><a href="../../../docs/design/08-physical-spatial-features.md">설계서 08</a> 「9. 실행 순서」의 <strong>6번만</strong> 했다.
+    <code>notebooks/20_physical_feature_lab.ipynb</code>를 <strong>작성만</strong> 했고 실행은 사용자가 로컬에서 한다.
+    <strong>학습은 여전히 0회다</strong> — fold 성적이 한 줄도 없고, 이 작업은 판정이 아니라 판정을 위한 노트북이다.
+    전부 <strong>로컬</strong>이다(노트북 JSON 작성과 pytest뿐이라 GPU가 쓰이는 지점이 없다).</p>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>산출물</th><th>내용</th></tr></thead>
+      <tbody>
+        <tr><td><code>notebooks/20_physical_feature_lab.ipynb</code></td><td>신설 — 셀 42개(markdown 22 · code 20) · 2,838줄 · 159 KB</td></tr>
+        <tr><td><code>notebooks/pending_execution.txt</code></td><td>실행 대기 등록 — 학습 100회에 약 30분이 걸려 작성과 실행 시점이 갈린다</td></tr>
+        <tr><td>필수 검증</td><td><code>pytest</code> <span class="ok">490 passed</span> · <code>check_notebook_integrity.py</code> <span class="ok">21개 통과 · 실행 대기 1개</span></td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <div class="decision">
+      <strong>셀 구조는 설계서 9절 6번 그대로다.</strong>
+      ① 사전 등록(arm·창·fold·가드·조건 A~F) → ② 배관 확인 → ③ 단위·전제 재검증 →
+      ④ 통제군 24회 → ⑤ 재현 게이트(조건 A) → ⑥ arm 3종 72회 → ⑦ 보정 재fit →
+      ⑧ fold 채점·성분 분해 → ⑨ 판정 → ⑩ 조건부 <code>P1d</code> → ⑪ 진단 6종 → ⑫ 결론.
+      <strong>범위를 넓히지 않았다.</strong>
+    </div>
+
+    <h2>작성하면서 실제로 재 본 것 — 노트북을 돌리기 전에 확인할 수 있는 것들</h2>
+    <p>노트북은 실행하지 않았지만, <strong>노트북이 실행 시점에 단언할 값들은 지금 확인할 수 있다.</strong>
+    확인하지 않고 100회를 돌리게 하면 30분 뒤에 배관 오류를 알게 된다.</p>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>확인</th><th>결과</th><th>왜 지금 확인했나</th></tr></thead>
+      <tbody>
+        <tr><td>컬럼 증가분</td><td class="num"><strong>P1a +35 · P1b +28 · P1c +8 · P1d +71</strong></td><td>사전 등록값과 어긋나면 arm 정의가 설계와 다른 것이다</td></tr>
+        <tr><td>통제군 550개 순서</td><td><span class="ok">부분열로 보존</span> (arm 4종 전부)</td><td>조건 A(재현 게이트)가 통과할 수 있는 구조적 이유</td></tr>
+        <tr><td>통제군 sha256</td><td class="num"><code>241bcf22…</code> 불변</td><td>바뀌면 S3·S4 sidecar의 재현성 감사가 깨진다</td></tr>
+        <tr><td>arm 간 노출 컬럼 겹침</td><td class="num">0 · 0 · 0</td><td>겹치면 어느 기전이 값을 했는지 판정할 수 없다</td></tr>
+        <tr><td><code>train_pooled_bundle</code> ↔ <code>run_window_pooled</code></td><td class="num">예측 절대차 <strong>0.000e+00</strong></td><td>importance 진단을 다른 함수로 내도 되는지의 전제</td></tr>
+        <tr><td>기압 역산 고도 (LDAPS)</td><td class="num">914.67 m vs <code>surface_0_h</code> 943.53 m</td><td>설계서 2.2절의 숫자가 재현되는가</td></tr>
+        <tr><td><code>max ≥ min</code> 위반</td><td class="num">420,864행 중 <strong>2행</strong></td><td>설계서 2.3절 실측과 일치</td></tr>
+        <tr><td>두 기종 비출력 차</td><td class="num"><strong>0.1405%</strong></td><td>로터 면적을 뺀 근거(4.3절)가 여전히 성립하는가</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <h2>설계서를 고쳐야 할 것 하나 — clip의 정당화가 실측과 다르다</h2>
+    <div class="warn">
+      설계서 08 3.1절은 <code>alpha</code> clip <code>[-0.3, +0.6]</code>을 정하며
+      <strong>"실측 1~99% 구간(LDAPS <code>-0.368</code>~<code>+0.495</code>)을 덮되 꼬리를 자른다"</strong>고 적었다.
+      가드를 적용해 다시 재면 LDAPS의 1~99%는 <strong><code>-0.442</code>~<code>+0.532</code></strong>이고,
+      GFS는 <code>-0.269</code>~<code>+0.461</code>이다(설계서 인용 <code>-0.172</code>~<code>+0.388</code>).
+      <strong>즉 clip 하한 <code>-0.3</code>은 LDAPS의 하위 1%를 자른다</strong> — "덮되"라는 문장이 성립하지 않는다.
+    </div>
+    <p><strong>clip은 바꾸지 않는다.</strong> 결과 이전에 고정된 값이고 fold 성적을 보고 조정하는 것은
+    노트북 15 ㉔와 설계서 08 11절이 명시적으로 금지한 행위다. 지금 바꾸면 "성적을 보기 전에 바꿨다"고
+    말할 수는 있지만, <strong>바꿔야 할 이유가 실측 재계산이라는 것 자체가 사후 조정의 전형적 입구</strong>다.
+    대신 노트북이 매 실행마다 이 값을 다시 재고, <strong>실제로 잘리는 행의 비율을 표로 남기며</strong>,
+    설계서의 정당화 문장이 실측과 어긋났다는 사실을 출력에 적는다. 판정이 끝난 뒤 설계서 08을
+    버전업할 때 3.1절 문장을 고친다.</p>
+
+    <h2>설계서와 다르게 한 것 둘 — 조용히 넘기지 않고 노트북 본문에 적었다</h2>
+
+    <h3 style="font-size:.98rem;color:#c9d1d9;margin-bottom:4px">① 진단 7.2의 importance를 창 6종이 아니라 게이트 창 하나에서 낸다</h3>
+    <p><code>run_window_pooled()</code>는 <strong>학습한 모델을 버리고 예측만 돌려준다.</strong>
+    importance를 얻으려면 다시 학습해야 하는데, 설계서 7.2절이 말한 "창 6종에서 집계"는
+    <strong>arm × 창 = 24회 추가 · 약 23분</strong>을 뜻하고 이는 12.1절의 <strong>"진단은 추가 학습 0회"</strong>와
+    정면으로 어긋난다. 두 문장이 같은 설계서 안에서 모순된다.</p>
+    <p>선택한 해법은 <strong>질문을 둘로 가르는 것</strong>이다.</p>
+    <ul>
+      <li><strong>"창 전체에서 새 피처가 쓰이긴 했나"</strong> — <code>max |pred(arm) − pred(통제군)|</code>로 창 6종 전부에서 <strong>공짜로</strong> 답한다. 0이면 한 번도 분할에 쓰이지 않은 것이고, 그때 <code>Δ</code>도 정확히 0이다.</li>
+      <li><strong>"얼마나 쓰였나"</strong> — gain 점유율은 게이트 창(<code>W_2022_2023</code>, 아홉 fold 중 셋이 쓰는 창) 하나에서 <strong>arm당 1회</strong>만 낸다. 총 4회 · 약 3분.</li>
+    </ul>
+    <p>이 경로는 채점 경로와 다른 함수(<code>train_pooled_bundle</code>)를 쓰므로 <strong>갈릴 위험이 생긴다.</strong>
+    그래서 노트북이 두 경로의 예측을 <strong>절대차 0.0으로 대조</strong>하고, 어긋나면 그 진단을 읽지 말라고 출력한다.
+    작성 시점에 실제로 확인해 <strong><code>0.000e+00</code></strong>을 봤다.</p>
+
+    <h3 style="font-size:.98rem;color:#c9d1d9;margin-bottom:4px">② 재현 게이트를 노트북 19의 16자리 계산값과 대조한다</h3>
+    <p>노트북 19는 자기 계산값을 16자리로 찍어 뒀다 — <em>"다음 사람은 반올림 대조 대신 정밀 게이트를 쓸 수 있다"</em>는
+    의도였고 노트북 20이 그 첫 수혜자다. 그런데 <strong>그 표는 <code>.16g</code>로 렌더된 것</strong>이고,
+    float64가 왕복하려면 유효숫자 17자리가 필요한 값이 섞여 있어 <strong>정상 재현도 마지막 1 ULP가 어긋날 수 있다.</strong>
+    실제로 9개 fold 중 일부에서 <code>narrow − none</code>이 기록된 <code>Δ</code>와 1 ULP(<code>3.47e-18</code>) 차이가 났다.</p>
+    <div class="decision">
+      그래서 게이트를 <strong>두 겹</strong>으로 걸었다.
+      <strong>주 게이트</strong>는 노트북 16의 6자리 기록과 <strong>절대차 0.0</strong>(관용 없음),
+      <strong>정밀 대조</strong>는 노트북 19의 16자리 값과 <strong>1 ULP 이내</strong>이며 그중 몇 개가 정확히 0인지를 따로 센다.
+      이것이 "계산값 전체로 본다"를 지키면서 렌더링 잔재에 게이트가 걸리지 않게 하는 방법이다.
+    </div>
+
+    <h2>그림 — 노트북 19의 흠을 규약으로 막았다</h2>
+    <p>노트북 19는 <code>axis.legend(loc="upper left")</code>로 <strong>범례가 막대를 가린</strong> 흠을 남겼다(설계서 07 12.6절).
+    축 안에 범례를 두면 <strong>데이터가 어디로 뻗을지 그리기 전에는 알 수 없다</strong>는 것이 원인이므로,
+    노트북 20은 세 가지를 헬퍼로 고정한다.</p>
+    <ul>
+      <li><code>legendOutside()</code> — 범례는 항상 축 <strong>밖</strong> 아래(<code>loc="outside lower center"</code>).</li>
+      <li><code>newFigure()</code> — <code>layout="constrained"</code>. <code>tight_layout(rect=…)</code>은 figure 범례와 suptitle을 배치 계산에 넣지 않아 y축 라벨이 그림 끝에 붙는다.</li>
+      <li><code>padVertical(nonNegative=True)</code> — 음수가 없는 양은 바닥을 0에 고정. 안 그러면 막대가 허공에 떠 보이고 <strong>그림이 없는 변동을 있는 것처럼 말한다.</strong></li>
+    </ul>
+    <p><strong>실행 없이도 레이아웃은 검증할 수 있다.</strong> 그림 코드는 숫자가 아니라 모양(개수·축 범위)에만 의존하므로,
+    8장 전부를 <strong>같은 형태의 stub 데이터로 렌더해 PNG를 실제로 열어</strong> 겹침을 확인했다.
+    그 과정에서 세 가지를 잡았다 — 범례가 막대를 가림(그림 1), y축 라벨이 그림 왼쪽 끝에서 잘림(그림 5·7·8),
+    음수가 없는 양에 음수 축이 붙어 막대가 떠 보임(그림 4·6). <strong>전부 실행 전에 고쳤다.</strong></p>
+
+    <svg class="chart" viewBox="0 0 900 250" width="100%" role="img" aria-label="노트북 20의 학습 예산 100회 구성">
+      <text x="20" y="26" fill="#e6e9ef" font-size="14" font-family="Segoe UI">학습 예산 — 판정 96회 + 진단 4회 (조건부 P1d가 열리면 +25)</text>
+      <text x="20" y="48" fill="#8b93a7" font-size="11" font-family="Segoe UI">arm마다 24회가 필요한 이유: 보정 b를 arm의 자기 OOF에서 다시 fit해야 한다</text>
+
+      <g font-family="Segoe UI" font-size="11.5" fill="#c9d1d9">
+        <text x="20" y="82">통제군</text>
+        <text x="20" y="116">P1a</text>
+        <text x="20" y="150">P1b</text>
+        <text x="20" y="184">P1c</text>
+        <text x="20" y="218">진단</text>
+      </g>
+
+      <g>
+        <rect x="100" y="68" width="72" height="20" fill="#8b93a7" rx="2"/>
+        <rect x="176" y="68" width="216" height="20" fill="#4a5163" rx="2"/>
+        <rect x="100" y="102" width="72" height="20" fill="#4c72b0" rx="2"/>
+        <rect x="176" y="102" width="216" height="20" fill="#38537f" rx="2"/>
+        <rect x="100" y="136" width="72" height="20" fill="#dd8452" rx="2"/>
+        <rect x="176" y="136" width="216" height="20" fill="#a3603a" rx="2"/>
+        <rect x="100" y="170" width="72" height="20" fill="#55a868" rx="2"/>
+        <rect x="176" y="170" width="216" height="20" fill="#3d7a4b" rx="2"/>
+        <rect x="100" y="204" width="48" height="20" fill="#d29922" rx="2"/>
+      </g>
+
+      <g font-family="Segoe UI" font-size="10.5" fill="#0b0d11">
+        <text x="126" y="82" text-anchor="middle">outer 6</text>
+        <text x="284" y="82" text-anchor="middle" fill="#e6e9ef">inner OOF 18</text>
+        <text x="126" y="116" text-anchor="middle">outer 6</text>
+        <text x="284" y="116" text-anchor="middle" fill="#e6e9ef">inner OOF 18</text>
+        <text x="126" y="150" text-anchor="middle">outer 6</text>
+        <text x="284" y="150" text-anchor="middle" fill="#e6e9ef">inner OOF 18</text>
+        <text x="126" y="184" text-anchor="middle">outer 6</text>
+        <text x="284" y="184" text-anchor="middle" fill="#e6e9ef">inner OOF 18</text>
+        <text x="124" y="218" text-anchor="middle">게이트 창 4</text>
+      </g>
+
+      <g font-family="Segoe UI" font-size="11" fill="#8b93a7">
+        <text x="410" y="82">24회</text>
+        <text x="410" y="116">24회</text>
+        <text x="410" y="150">24회</text>
+        <text x="410" y="184">24회</text>
+        <text x="410" y="218">4회 · importance와 in-sample fit 점수</text>
+      </g>
+
+      <line x1="470" y1="60" x2="470" y2="232" stroke="#2a2f3a" stroke-width="1"/>
+      <g font-family="Segoe UI" font-size="11.5" fill="#c9d1d9">
+        <text x="492" y="82">판정용 <tspan fill="#e6e9ef" font-weight="600">96회</tspan> — 이것만 조건 A~F에 들어간다</text>
+        <text x="492" y="106">진단용 <tspan fill="#d29922" font-weight="600">4회</tspan> — 판정에 넣지 않는다</text>
+        <text x="492" y="130">합계 <tspan fill="#e6e9ef" font-weight="600">100회 · 약 30분</tspan> (로컬 22코어)</text>
+        <text x="492" y="154" fill="#8b93a7">조건부 P1d가 열리면 +25회 · 약 38분</text>
+        <text x="492" y="186" fill="#8b93a7">GPU 미사용 — LightGBM 배포판은 GPU 빌드가</text>
+        <text x="492" y="204" fill="#8b93a7">아니고 Colab은 코어가 줄어 오히려 느리다</text>
+      </g>
+    </svg>
+    <p class="cap">arm마다 24회인 것은 <strong>보정이 피처셋에 딸린 것</strong>이기 때문이다. 통제군의 <code>b</code>를 새 arm에 씌우면 피처 효과와 보정 불일치가 섞인다(설계서 08 5.1절).</p>
+
+    <h2>제출 예산 — 기록을 정정한다</h2>
+    <div class="warn">
+      직전 기록들이 "제출 4회 사용"을 <strong>슬롯이 귀한 것처럼</strong> 읽고 있었다. 실제는
+      <strong>누적 4회이고 한도는 하루 5회</strong>이며, 2026-08-05 기준 <strong>오늘 2회를 썼고 3회가 남아 있다.</strong>
+    </div>
+    <p>이 정정이 실제로 바꾸는 것은 하나다. 설계서 08 10절의 "잠정이면 제출하지 않는다"는 근거가 둘인데
+    성격이 다르다.</p>
+    <ul>
+      <li><strong>근거 1(슬롯 절약 — "잴 가설이 없는 제출은 슬롯만 태운다")은 약해진다.</strong> 슬롯은 매일 리셋된다.</li>
+      <li><strong>근거 2(분해능)는 그대로다.</strong> 잠정은 정의상 <code>Δ ≤ 0.0036</code>인데 단일 제출의 Public 표준편차가 <code>0.0032</code>, paired <code>Δ</code>의 표준편차가 <code>0.00211</code>이다. <strong>슬롯이 남아도 그 크기는 제출로 구분되지 않는다.</strong></li>
+    </ul>
+    <p>그래서 방침 자체(조건 A~F 통과 + 첫째 칸일 때만 S5)는 바꾸지 않되, 노트북의 출력 문구에서
+    <strong>"슬롯 희소성"을 근거로 들지 않도록</strong> 고쳤다. 제출 규율의 진짜 근거는 슬롯 수가 아니라
+    <strong>후보를 하나씩 리더보드에 물어보지 않는다</strong>(노트북 15 ㉖ · 16 ㉙)와 분해능 둘이다.</p>
+    <p>다만 지적받은 문제의식은 유효하다 — <strong>로컬과 Public이 갈릴 수 있고 그 관측점이 4개뿐이다.</strong>
+    실측 근거도 있다: S3에서 로컬 1-NMAE는 <code>+0.002781</code>인데 Public은 <code>−0.002557</code>로 <strong>부호가 뒤집혔다.</strong>
+    전이율을 더 재는 것 자체가 값이 있다는 뜻이며, 그것은 M4 판정과 <strong>다른 안건</strong>이므로 여기서 결정하지 않는다.</p>
+
+    <h2>검증</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>게이트</th><th>결과</th><th>비고</th></tr></thead>
+      <tbody>
+        <tr><td><code>python -m pytest -q</code></td><td class="ok">490 passed (119s)</td><td>기준선 유지 — 노트북만 추가했으므로 테스트 수는 그대로다</td></tr>
+        <tr><td><code>python scripts/check_notebook_integrity.py</code></td><td class="ok">21개 통과 · 실행 대기 1개</td><td><code>error_outputs</code>·<code>replacement_chars</code>·<code>triple_question_runs</code>·<code>consecutive_code_pairs</code> 전부 0</td></tr>
+        <tr><td>코드 셀 구문</td><td class="ok">20/20 파싱</td><td>조립 스크립트가 <code>ast.parse</code>로 검사하고 실패하면 노트북을 쓰지 않는다</td></tr>
+        <tr><td>이름 해석</td><td class="ok">미정의 이름 0건</td><td>코드 셀을 순서대로 이어 붙여 <code>pyflakes</code> — 남은 경고는 의도된 <code>google.colab</code> 탐지 하나</td></tr>
+        <tr><td>그림 레이아웃</td><td class="ok">8장 PNG 육안 확인</td><td>stub 데이터로 렌더해 겹침 3건을 찾아 고쳤다</td></tr>
+        <tr><td>노트북 JSON 개행</td><td class="ok">CR 0개</td><td><code>newline=""</code>로 써서 CRLF가 섞이지 않는다</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="bad">
+      <strong>GitHub Actions는 flagged 상태라 404이고 CI가 돌지 않는다.</strong> check run 0건이 정상이며
+      기다리지 않는다. <strong>로컬 검증이 유일한 게이트</strong>이고 그 결과를 PR 본문에 적는다.
+    </div>
+
+    <h2>다음 할 일</h2>
+    <ol>
+      <li><strong>사용자가 노트북 20을 로컬에서 실행한다</strong> — 약 30분(P1d까지 가면 38분) · 22코어 · <strong>GPU 불필요</strong>. 첫 셀이 라이브러리 핀을 막으므로 어긋나면 학습 전에 멈춘다.</li>
+      <li><strong>판정 반입</strong>(다음 세션) — 실행 출력을 커밋하고, <code>pending_execution.txt</code>에서 해당 줄을 지운다(그 줄을 지우는 것이 "실행 완료" 신호이며, 남겨 두면 무결성 검사가 실패한다). Decision Box ㉛의 실행 결과 표를 채우고 설계서 04 7.1절 M4 행과 06 5.4절 판정표를 갱신한다.</li>
+      <li><strong>확정 채택일 때만</strong> — 프리셋 등록 → S5 재생성 → 노트북 18 계열 검수 → registry·ledger 행 추가.</li>
+      <li>잠정이거나 기각이면 기록하고 <strong>M5(fold OOF 앙상블)</strong>로 넘어간다. <strong>어느 쪽이든 피처 방향은 이 판정으로 닫는다.</strong></li>
+    </ol>
+
+    <h2>리스크</h2>
+    <ul>
+      <li><strong>조건 A가 실패하면 30분이 판정 없이 소모된다.</strong> 완화책 셋을 넣었다 — 첫 셀의 라이브러리 핀 게이트, 학습 전에 도는 배관 확인 셀(컬럼 수·순서·sha256), 그리고 통제군 24회 직후의 조건 A. <strong>arm 72회는 조건 A를 통과한 뒤에 시작된다.</strong></li>
+      <li><strong>설계서 8.2절의 "새 컬럼이 전부 뒤에 붙는다"가 부정확하다.</strong> 실제로는 블록 단위로만 맞고 기존 컬럼은 <strong>부분열</strong>로 보존된다. 노트북은 강한 조건이 아니라 그 약한 조건을 검사하므로 통과한다 — 다만 설계서 문장은 버전업 때 고쳐야 한다.</li>
+      <li><strong>진단 3(hub-height 정합)의 출력곡선은 이상화된 가정이다</strong>(cut-in 3 · cut-out 25 · <code>Cp</code> 0.45 · 정격풍속은 실측 비출력에서 역산). 가정을 바꾸면 추정치가 움직이며, 이 표가 말하는 것은 정확한 값이 아니라 <strong>어긋남의 방향과 크기</strong>다. 판정에 들어가지 않는다.</li>
+      <li><strong>환경 핀 정합은 여전히 미해결이다</strong> — <code>requirements-ci.txt</code>(pandas 2.2.2 · scikit-learn 1.5.1)와 노트북 실행 환경(3.0.3 · 1.9.0)이 갈려 있다. 노트북 20은 재현이 목적이라 실측 쪽에 맞췄고, 정렬 여부는 이 노트북의 안건이 아니다.</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
