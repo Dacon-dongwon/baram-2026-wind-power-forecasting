@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM 보정 제출 배관 로그 (M8 블록 2)</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  pre { background:#0b0d11; border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; font-size:.85rem; }
+  .num { font-variant-numeric:tabular-nums; }
+  figure { margin:16px 0 8px; }
+  figcaption { color:var(--muted); font-size:.85rem; margin-top:8px; }
+  .chart { background:#0b0d11; border:1px solid var(--border); border-radius:8px; }
+  .legend { display:flex; gap:18px; flex-wrap:wrap; font-size:.85rem; color:var(--muted); margin-top:8px; }
+  .swatch { display:inline-block; width:12px; height:12px; border-radius:2px; vertical-align:-1px; margin-right:6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>보정 제출 배관 — 확정 판정이 제출물에 붙었다</h1>
+  <div class="sub">2026-08-05 KST · M8 블록 2 · 커밋 <code>f950a7e</code> <code>a8f7e3e</code> <code>c7c6fd7</code> · 브랜치 <code>feature/mygithub05253-m8-calibration-submission-path</code></div>
+
+  <div class="panel">
+    <h2>게이트 — 실제 데이터 F0 = 0.629675 재현</h2>
+    <p>블록 1이 모델을 대조했다면 여기서는 <strong>보정까지 붙인 결과</strong>를 대조한다.
+    fold 경로(<code>run_window_pooled</code> + 손으로 적은 inner OOF + <code>fit_calibration</code> +
+    <code>apply_calibration</code>)와 제출 경로(<code>fit_submission_calibration</code> +
+    <code>train_pooled_bundle</code> + pickle 왕복 + <code>predict_pooled_bundle</code> + metadata 기록에서
+    세운 보정)를 각각 돌렸다.</p>
+
+    <div class="decision">
+      <p style="margin:0"><strong>통과.</strong> 두 경로의 예측 최대 절대 차이가 보정 전후 모두
+      <span class="num">0.000e+00</span>이고 <code>b</code>도 정확히 같다. <code>total</code>은
+      <span class="num">0.629675</span>로 노트북 17이 기록한 <code>full + bias_metric</code> F0와 일치한다.</p>
+    </div>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>경로</th><th>total</th><th>1−NMAE</th><th>FICR</th><th>학습</th></tr></thead>
+      <tbody>
+        <tr><td>fold 채점 (정규화 공간 <code>decompose_normalized</code>)</td><td class="num">0.629675</td><td class="num">0.873974</td><td class="num">0.385376</td><td class="num">67.4s</td></tr>
+        <tr><td>fold 채점 (<code>score_fold</code>, 원단위)</td><td class="num">0.629675</td><td class="num">0.873974</td><td class="num">0.385376</td><td>—</td></tr>
+        <tr><td>제출 (<code>score_fold</code>, 원단위)</td><td class="num">0.629675</td><td class="num">0.873974</td><td class="num">0.385376</td><td class="num">72.3s</td></tr>
+        <tr><td>노트북 17 기록</td><td class="num">0.629675</td><td>—</td><td>—</td><td>—</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <p>무보정 F0는 <span class="num">0.605139</span>이므로 보정 Δ는 <span class="num">+0.024536</span>다 —
+    노트북 17의 F0 Δ <span class="num">+0.024536</span>와 소수점 여섯 자리까지 같다. 제출한 S2
+    (<span class="num">0.592485</span>) 대비로는 <strong>+0.037190</strong>, 순위 문턱의 10.3배다.</p>
+
+    <p>OOF는 세 블록 모두 겹침 행 <span class="num">0</span>이고 학습·예측 구간이 전부 학습 창
+    안쪽이다. OOF 평가 행은 <span class="num">20,675</span>행이며 무보정 OOF total은
+    <span class="num">0.575330</span>이다.</p>
+
+    <div class="warn">
+      <p style="margin:0">이 게이트는 <strong>같은 22코어 머신 안에서만 유효하다.</strong> LightGBM에
+      <code>deterministic=True</code>가 없고 <code>n_jobs=-1</code>이라 코어 수가 다르면 값이 흔들릴 수 있다 —
+      블록 1과 같은 이미 알려진 미검증 구간이며 보정이 새로 만든 위험은 아니다.</p>
+    </div>
+
+    <h2>이번에는 fold 함수를 다시 적지 않았다</h2>
+    <p>블록 1은 <code>run_window_pooled()</code>의 학습 부분을 <code>train_pooled_bundle()</code>에
+    <strong>다시 적었다.</strong> 블록 2는 그러지 않고 <code>fit_submission_calibration()</code> 안에서
+    <code>run_window_pooled()</code>를 <strong>그대로 호출한다.</strong> 원칙이 바뀐 것이 아니라 조건이 다르다.</p>
+    <div class="scroll">
+    <table>
+      <thead><tr><th></th><th>블록 1 (outer 학습)</th><th>블록 2 (inner OOF)</th></tr></thead>
+      <tbody>
+        <tr><td>예측 구간</td><td>2025 test — labels 프레임에 <strong>아예 없다</strong></td><td>학습 창 <strong>내부</strong> — labels 프레임 안에 있다</td></tr>
+        <tr><td>입력 형태</td><td>완성된 feature matrix (학습·추론이 다른 프로세스)</td><td>labels + NWP + 창 경계 (fold 경로와 같다)</td></tr>
+        <tr><td>그래서</td><td>재사용이 불가능 → 중복 + 테스트가 대조</td><td>재사용이 가능 → <strong>같은 함수를 부른다</strong></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>절차가 노트북 16·17과 같다는 것을 문장으로 주장하는 대신 <strong>같은 함수를 부르는 것</strong>이
+    더 강한 보장이다. 그래도 배관이 인자를 잘못 넘길 수는 있으므로(창을 다른 것으로 주거나 블록 수를
+    바꾸거나), 테스트가 노트북 절차를 손으로 다시 적어 <code>b</code>를 대조한다.</p>
+
+    <h2>예상과 다른 것 — 잘리지 않았는데 밖에 더 좋은 점이 있다</h2>
+    <p>확장 그리드를 기록하기로 한 이유는 <strong>잘림</strong>이었다. 노트북 17에서 최적 <code>b</code>가
+    여섯 창 중 넷에서 상한 <code>+0.060</code>에 붙었으므로 전체 창에서도 잘릴 것으로 봤다.
+    <strong>그런데 잘리지 않았다</strong> — 그리고 확장 그리드는 여전히 더 나은 점을 찾았다.</p>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>그리드</th><th>최적 <code>b</code></th><th>경계에 앉았나</th><th>OOF total</th><th>OOF Δ</th><th>적용</th></tr></thead>
+      <tbody>
+        <tr><td>좁은 그리드 <code>±0.060</code></td><td class="num">+0.056</td><td><strong>아니오</strong></td><td class="num">0.598241</td><td class="num">+0.022911</td><td><strong>적용</strong></td></tr>
+        <tr><td>확장 그리드 <code>±0.120</code></td><td class="num">+0.082</td><td>아니오</td><td class="num">0.599123</td><td class="num">+0.023793</td><td>기록만</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <figure>
+      <svg class="chart" viewBox="0 0 880 320" width="100%" role="img" aria-label="bias b에 대한 OOF total_score 곡선. 봉우리가 여러 개이고 좁은 그리드 밖에 더 높은 봉우리가 있다.">
+        <rect x="64" y="18" width="798" height="262" fill="none" stroke="#2a2f3a"/>
+        <!-- 좁은 그리드가 덮는 구간 -->
+        <rect x="64" y="18" width="319.2" height="262" fill="#58a6ff" opacity="0.07"/>
+        <!-- 좁은 최적보다 나은 구간 -->
+        <rect x="471.0" y="18" width="183.5" height="262" fill="#3fb950" opacity="0.12"/>
+        <!-- y 눈금 -->
+        <g stroke="#2a2f3a" stroke-dasharray="3 4">
+          <line x1="64" y1="192.7" x2="862" y2="192.7"/>
+          <line x1="64" y1="105.3" x2="862" y2="105.3"/>
+        </g>
+        <g fill="#8b93a7" font-size="11" font-family="monospace">
+          <text x="58" y="284" text-anchor="end">0.5872</text>
+          <text x="58" y="196" text-anchor="end">0.5914</text>
+          <text x="58" y="109" text-anchor="end">0.5957</text>
+          <text x="58" y="22" text-anchor="end">0.6000</text>
+          <text x="64" y="298" text-anchor="middle">+0.02</text>
+          <text x="223.6" y="298" text-anchor="middle">+0.04</text>
+          <text x="383.2" y="298" text-anchor="middle">+0.06</text>
+          <text x="542.8" y="298" text-anchor="middle">+0.08</text>
+          <text x="702.4" y="298" text-anchor="middle">+0.10</text>
+          <text x="862" y="298" text-anchor="middle">+0.12</text>
+          <text x="463" y="316" text-anchor="middle" font-family="'Segoe UI',sans-serif">가산 보정 b (설비용량 정규화 공간)</text>
+        </g>
+        <!-- 좁은 그리드 상한 -->
+        <line x1="383.2" y1="18" x2="383.2" y2="280" stroke="#58a6ff" stroke-width="1.5" stroke-dasharray="5 4"/>
+        <text x="379" y="34" fill="#58a6ff" font-size="11" text-anchor="end" font-family="monospace">그리드 상한 +0.060</text>
+        <!-- 곡선 -->
+        <polyline fill="none" stroke="#e6e9ef" stroke-width="1.6" points="64.0,261.9 72.0,258.9 80.0,253.0 87.9,247.1 95.9,232.4 103.9,220.9 111.9,211.0 119.9,211.4 127.8,197.4 135.8,193.2 143.8,186.3 151.8,176.4 159.8,162.5 167.7,149.6 175.7,140.5 183.7,128.7 191.7,123.2 199.7,121.2 207.6,116.0 215.6,114.2 223.6,109.0 231.6,107.7 239.6,96.1 247.5,92.4 255.5,91.2 263.5,89.4 271.5,82.3 279.5,89.5 287.4,86.2 295.4,83.6 303.4,74.0 311.4,68.8 319.4,66.7 327.3,61.4 335.3,61.5 343.3,58.5 351.3,54.0 359.3,58.9 367.2,57.7 375.2,57.9 383.2,62.5 391.2,62.3 399.2,57.5 407.1,56.6 415.1,59.8 423.1,62.9 431.1,58.0 439.1,59.4 447.0,60.8 455.0,56.8 463.0,55.7 471.0,47.1 479.0,50.3 486.9,47.2 494.9,40.6 502.9,41.8 510.9,51.3 518.9,49.8 526.8,47.0 534.8,44.9 542.8,38.2 550.8,37.0 558.8,36.1 566.7,40.6 574.7,43.1 582.7,44.1 590.7,46.4 598.7,50.1 606.6,57.0 614.6,55.5 622.6,59.8 630.6,60.5 638.6,61.5 646.5,62.2 654.5,51.9 662.5,55.2 670.5,62.4 678.5,61.7 686.4,67.3 694.4,66.5 702.4,63.9 710.4,66.5 718.4,66.0 726.3,70.5 734.3,76.6 742.3,78.1 750.3,85.7 758.3,93.2 766.2,115.5 774.2,110.6 782.2,116.8 790.2,126.3 798.2,130.7 806.1,139.2 814.1,144.5 822.1,152.3 830.1,158.7 838.1,166.1 846.0,178.6 854.0,182.2 862.0,192.2"/>
+        <!-- 국소 최대점 -->
+        <g fill="#d29922">
+          <circle cx="111.9" cy="211.0" r="2.6"/><circle cx="271.5" cy="82.3" r="2.6"/><circle cx="327.3" cy="61.4" r="2.6"/>
+          <circle cx="367.2" cy="57.7" r="2.6"/><circle cx="407.1" cy="56.6" r="2.6"/><circle cx="431.1" cy="58.0" r="2.6"/>
+          <circle cx="471.0" cy="47.1" r="2.6"/><circle cx="494.9" cy="40.6" r="2.6"/><circle cx="614.6" cy="55.5" r="2.6"/>
+          <circle cx="654.5" cy="51.9" r="2.6"/><circle cx="678.5" cy="61.7" r="2.6"/><circle cx="702.4" cy="63.9" r="2.6"/>
+          <circle cx="718.4" cy="66.0" r="2.6"/><circle cx="774.2" cy="110.6" r="2.6"/>
+        </g>
+        <!-- 두 최적 -->
+        <circle cx="351.3" cy="54.0" r="5" fill="#58a6ff" stroke="#0b0d11" stroke-width="1.5"/>
+        <text x="351.3" y="44" fill="#58a6ff" font-size="11.5" text-anchor="middle" font-family="monospace">좁은 최적 +0.056</text>
+        <circle cx="558.8" cy="36.1" r="5" fill="#3fb950" stroke="#0b0d11" stroke-width="1.5"/>
+        <text x="558.8" y="26" fill="#3fb950" font-size="11.5" text-anchor="middle" font-family="monospace">확장 최적 +0.082</text>
+      </svg>
+      <div class="legend">
+        <span><span class="swatch" style="background:#58a6ff;opacity:.35"></span>좁은 그리드가 덮는 구간</span>
+        <span><span class="swatch" style="background:#3fb950;opacity:.45"></span>좁은 최적보다 나은 구간 <code>+0.071 ~ +0.094</code></span>
+        <span><span class="swatch" style="background:#d29922"></span>국소 최대점 — 파랑·초록까지 합쳐 <strong>16개</strong></span>
+      </div>
+      <figcaption>학습 창 <code>W_2022_2023</code>의 inner OOF 20,675행에서 잰 <code>total_score</code>.
+      <code>b</code>가 <code>+0.02</code>보다 작은 구간은 단조 증가라 잘라냈다.</figcaption>
+    </figure>
+
+    <div class="bad">
+      <p style="margin:0"><strong><code>clipped = False</code>를 "그리드가 충분했다"로 읽으면 안 된다.</strong>
+      FICR이 오차율의 계단 함수라 목적함수는 조각별로 평평하고 <strong>봉우리가 여럿</strong>이다.
+      경계에 앉지 않아도 그리드 밖에 더 높은 봉우리가 있을 수 있고, 실제로 그랬다. 경계 검사는
+      필요조건일 뿐이며 <strong>그리드 밖을 실제로 재 보는 것 말고는 확인할 방법이 없다.</strong></p>
+    </div>
+
+    <p>이것이 확장 그리드를 <strong>적용하지 않고 기록만 하는</strong> 설계가 실제로 벌어들인 것이다.
+    잘림만 보려고 넣었는데 잘림보다 넓은 문제를 잡았다.</p>
+
+    <h2>그래도 적용은 좁은 쪽이다</h2>
+    <ul>
+      <li><strong>결과를 보고 그리드를 넓혀 제출에 쓰는 것</strong>은 사전 등록을 무의미하게 만든다
+        (노트북 16 10-2절 ①). 그 규칙을 이번 결과가 좋다고 예외로 두면 규칙이 아니다</li>
+      <li><span class="num">+0.000882</span>는 <strong>fit한 그 데이터에서의 값</strong>이다.
+        표본 밖에서 남는다는 근거가 없고, 노트북 16이 잰 "누수 fit − OOF fit" 손실이 이 크기보다 크다</li>
+      <li>다음 작업은 <strong>그리드를 넓혀 아홉 fold를 다시 판정하는 것</strong>이다.
+        우위가 확정되면 그때 적용을 옮긴다 — metadata의 <code>wide</code> 기록이 그 작업의 근거다</li>
+    </ul>
+
+    <h2>배관이 지키는 것</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>자리</th><th>무엇을 막는가</th></tr></thead>
+      <tbody>
+        <tr><td><code>b</code>를 학습 창 내부 OOF에서만 fit</td><td>검증 구간 값으로 fit하는 것은 설계서 06 2.2절의 절대 금지다. 블록별 겹침 행이 metadata에 남아 사후 확인이 된다</td></tr>
+        <tr><td>창을 라벨 프레임 범위에서 파생</td><td>상수로 박아 두면 라벨 파일이 바뀔 때 학습 창과 OOF 창이 조용히 어긋난다</td></tr>
+        <tr><td>bundle과 sidecar에 같은 기록</td><td><code>load_model_artifact_bytes()</code>가 둘을 대조한다. 갈리면 로드가 멈추므로 <strong>복원처가 어디든 다른 보정이 적용될 수 없다</strong></td></tr>
+        <tr><td>추론이 보정 종류를 인자로 받지 않음</td><td>모델 종류와 같은 이유다. 학습이 fit한 것과 다른 값을 적용할 자리를 만들지 않는다</td></tr>
+        <tr><td><code>--calibration</code>은 <code>lgbm_pooled</code>에서만</td><td>OOF 예측 절차가 RandomForest 경로에 없다. 통과시키면 사용자는 보정된 줄 알고 보정 없는 제출물을 받는다</td></tr>
+        <tr><td>OOF 학습을 outer보다 먼저</td><td>저장된 뒤에 터지면 보정 없는 bundle이 registry에 남는다</td></tr>
+        <tr><td><code>Calibration</code> 대신 dict을 담음</td><td><code>transform</code>이 lambda라 pickle되지 않는다. dict이면 <code>params</code>가 metadata에 그대로 실려 사람이 읽고 검증할 수 있다</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <h2>검증</h2>
+    <ul>
+      <li><strong>F0 재현 게이트</strong> — 위 표. 보정 전후 예측 차이 <span class="num">0.000e+00</span>,
+        <code>b</code> 차이 <span class="num">0.000e+00</span>, 두 채점 산식(정규화 공간·원단위) 일치</li>
+      <li><code>python -m pytest -q</code> → <strong>375 passed</strong> (기준선 357 + 신규 18)</li>
+      <li>신규 테스트 — OOF가 학습 창 밖을 보지 않음 · 양 그리드 기록 · 잘림 플래그 ·
+        <strong>잘렸는데 확장 그리드가 같은 값을 고르는 경우</strong>(플래그가 증거가 아니라 경고임을 고정) ·
+        보정 붙인 두 경로 동등성 · dict/pickle 왕복 · bundle↔sidecar 갈림 거부 ·
+        보정된 제출 CSV가 <code>b × 설비용량</code>만큼 정확히 옮겨졌는지 ·
+        <code>--calibration none</code> 동등 · rf 조합 거부 · 기본 그리드 불변</li>
+      <li><code>python scripts/check_notebook_integrity.py</code> → <strong>18개 통과, 실행 대기 0개</strong></li>
+      <li><code>train.py --help</code> · <code>inference.py --help</code> 정상</li>
+    </ul>
+
+    <h2>다음 — 제출물 생성</h2>
+    <ul>
+      <li>배관은 끝났다. 남은 것은 <code>--model-type lgbm_pooled --calibration bias_metric</code>으로
+        <strong>실제 제출 CSV와 ledger 행을 만드는 것</strong>이다. 학습 창은 2022~2024 전체이며
+        게이트가 쓴 <code>W_2022_2023</code>보다 1년 길다</li>
+      <li>제출 슬롯은 <strong>두 장</strong>이다 — <code>S3 = lgbm_pooled + bias_metric</code>,
+        <code>S4 = lgbm_pooled 무보정</code>. 둘의 Public 차가 로컬 <code>C5</code>(<span class="num">+0.024522</span>)와
+        같은 방향·비슷한 크기인지를 재는 <strong>단일 가설 검정</strong>이다 (설계서 06 5.4절)</li>
+      <li>그 뒤가 <strong>그리드 확장 fold 재판정</strong>이다. 이 블록이 남긴 <code>wide</code> 기록이 근거다</li>
+      <li>제출 버튼은 사람이 누른다. 에이전트는 검증 통과 CSV와 ledger 행까지만 준비한다</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
