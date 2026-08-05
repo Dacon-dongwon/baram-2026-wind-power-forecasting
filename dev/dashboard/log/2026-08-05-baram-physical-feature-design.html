@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM P1 물리·공간 피처 fold 판정 설계 (M4)</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  .num { font-variant-numeric:tabular-nums; }
+  .ok { color:var(--done); }
+  .no { color:var(--bad); }
+  .chart { background:#0b0d11; border:1px solid var(--border); border-radius:8px; margin:14px 0 6px; }
+  .cap { color:var(--muted); font-size:.85rem; margin:0 0 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>M4 설계 — 물리 피처는 새 정보를 넣지 않는다</h1>
+  <div class="sub">2026-08-05 KST · M4 설계 · <a href="../../../docs/design/08-physical-spatial-features.md">설계서 08</a> 신설 · 04 · 06 v1.12 · 마감까지 <strong>8일 13시간</strong></div>
+
+  <div class="panel">
+    <h2>무엇을 했나</h2>
+    <p>구현하지 않았다. M9로 보정 방향이 닫힌 뒤 돌아온 <strong>M4(P1 물리·공간 피처)</strong>에 대해
+    <strong>무엇을 재고 어떤 조건이면 채택하는지</strong>를 결과 이전에 못 박은 설계 문서를 만들었다.
+    함께 <strong>설계서 04 5.2절의 P1 표를 원자료 실측으로 깎았다</strong> — 공식 데이터 공개 전에
+    쓰인 표라 "확인 필요"로만 남아 있던 항목들을 이번에 직접 쟀다.</p>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>산출물</th><th>내용</th></tr></thead>
+      <tbody>
+        <tr><td><code>docs/design/08-physical-spatial-features.md</code></td><td>신설 — 현장 실측, arm 3종, 측정 설계, 채택 조건 A~F, 구현 위험, 제출 방침</td></tr>
+        <tr><td><code>docs/design/06</code> v1.11 → <strong>v1.12</strong></td><td>5.4절에 <strong>다중 비교 보정</strong> 절 신설</td></tr>
+        <tr><td><code>docs/design/04</code> 5.2·7.1절</td><td>P1 표를 실측 판정표로 교체 · <strong>M4</strong> 행을 "설계 완료"로 갱신</td></tr>
+        <tr><td>필수 검증</td><td><code>pytest</code> <span class="ok">388 passed</span> · <code>check_notebook_integrity.py</code> <span class="ok">20개 통과 · 실행 대기 0</span></td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <h2>설계의 전제 — 이것이 M9와 가장 다른 점</h2>
+    <div class="bad">
+      <p style="margin:0 0 8px"><strong>P1 물리 피처는 새 데이터를 한 바이트도 넣지 않는다.</strong>
+      <code>air density</code>는 이미 행렬에 있는 <code>sp</code>·<code>2t</code>·<code>q</code>의 함수이고,
+      <code>wind power density</code>는 이미 있는 <code>u</code>·<code>v</code>·<code>sp</code>·<code>2t</code>·<code>q</code>의
+      함수이며, <code>source spread</code>는 이미 있는 LDAPS 컬럼과 GFS 컬럼의 차다.
+      <strong>어떤 arm도 파일에서 새 컬럼을 읽지 않는다.</strong></p>
+      <p style="margin:0">그러므로 기대 효과의 정체는 하나뿐이다 — <strong>표현(representation)</strong>.
+      트리는 축에 수직인 분할만 하므로 <strong>곱</strong>(<code>ρ·v³</code>)·<strong>비</strong>(<code>α = ln(v₁₀₀/v₁₀)/ln 10</code>)·<strong>차</strong>(<code>v_L − v_G</code>)를
+      스스로 만들지 못한다. 반대로 <strong>단조 변환은 정확히 0의 값을 갖는다</strong> —
+      <code>v³</code>은 <code>v ≥ 0</code>에서 단조라 <code>v³</code>에 대한 어떤 분할도 <code>v</code>에
+      대한 분할로 똑같이 만들 수 있다. <strong>풍력밀도의 <code>v³</code> 부분은 트리 모델에 아무것도
+      더하지 않으며, 값을 하는 것은 <code>ρ</code>와의 곱 하나다.</strong></p>
+    </div>
+
+    <h2>현장 실측 — 두 예보 source는 지면이 어디인지에 합의하지 않는다</h2>
+    <p>이번 설계에서 가장 중요한 발견이다. <strong>서로 독립인 두 방법이 같은 크기를 가리킨다.</strong></p>
+
+    <svg class="chart" viewBox="0 0 940 380" width="100%" role="img" aria-label="해발고도 단면 개략도. LDAPS는 지면을 943.5m로 잡아 능선을 해상하고, GFS는 25km 격자 때문에 지면을 499.3m로 평탄화한다. 터빈 hub는 해발 1060.5m인데 GFS의 100m AGL은 해발 599.3m로 hub보다 461m 아래이고 LDAPS 지면보다도 344m 아래다.">
+      <defs>
+        <marker id="arw" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" refX="10" refY="5.5" orient="auto-start-reverse"><path d="M0 0 L11 5.5 L0 11 Z" fill="#f85149"/></marker>
+      </defs>
+
+      <line x1="118" y1="60" x2="118" y2="320" stroke="#2a2f3a" stroke-width="1"/>
+      <text x="112" y="64" fill="#8b93a7" font-size="10.5" text-anchor="end" font-family="monospace">1150 m</text>
+      <line x1="113" y1="60" x2="118" y2="60" stroke="#2a2f3a"/>
+      <text x="112" y="150.4" fill="#8b93a7" font-size="10.5" text-anchor="end" font-family="monospace">900 m</text>
+      <line x1="113" y1="146.7" x2="118" y2="146.7" stroke="#2a2f3a"/>
+      <text x="112" y="237" fill="#8b93a7" font-size="10.5" text-anchor="end" font-family="monospace">650 m</text>
+      <line x1="113" y1="233.3" x2="118" y2="233.3" stroke="#2a2f3a"/>
+      <text x="112" y="323.7" fill="#8b93a7" font-size="10.5" text-anchor="end" font-family="monospace">400 m</text>
+      <line x1="113" y1="320" x2="118" y2="320" stroke="#2a2f3a"/>
+
+      <path d="M118 285.6 L900 285.6 L900 320 L118 320 Z" fill="#8b93a7" opacity="0.10"/>
+      <line x1="118" y1="285.6" x2="900" y2="285.6" stroke="#8b93a7" stroke-width="2" stroke-dasharray="7 5"/>
+      <text x="126" y="306" fill="#8b93a7" font-size="11.5">GFS 지면 499.3 m · 25 km 격자 — 능선이 평탄화된다</text>
+
+      <path d="M118 158 C 280 154, 430 133, 600 131.6 C 760 130, 830 143, 900 157 L900 320 L118 320 Z" fill="#3fb950" opacity="0.10"/>
+      <path d="M118 158 C 280 154, 430 133, 600 131.6 C 760 130, 830 143, 900 157" fill="none" stroke="#3fb950" stroke-width="2.2"/>
+      <text x="126" y="196" fill="#3fb950" font-size="11.5">LDAPS 지면 943.5 m · 1.5 km 격자 (격자별 868.8~1001.2 m)</text>
+
+      <line x1="300" y1="250.9" x2="560" y2="250.9" stroke="#d29922" stroke-width="1.8" stroke-dasharray="4 3"/>
+      <text x="300" y="238" fill="#d29922" font-size="11.5">GFS "100 m above ground" = 해발 599.3 m</text>
+
+      <line x1="520" y1="91" x2="578" y2="91" stroke="#8b93a7" stroke-width="1" stroke-dasharray="3 3"/>
+      <line x1="520" y1="248" x2="520" y2="94" stroke="#f85149" stroke-width="1.6" marker-start="url(#arw)" marker-end="url(#arw)"/>
+      <rect x="424" y="158" width="88" height="24" rx="4" fill="#0b0d11"/>
+      <text x="506" y="175" fill="#f85149" font-size="13" font-weight="700" text-anchor="end">461 m</text>
+
+      <line x1="600" y1="132" x2="600" y2="91" stroke="#e6e9ef" stroke-width="2.5"/>
+      <circle cx="600" cy="91" r="4" fill="#e6e9ef"/>
+      <circle cx="600" cy="91" r="20" fill="none" stroke="#e6e9ef" stroke-width="1.2" opacity="0.55"/>
+      <text x="628" y="88" fill="#e6e9ef" font-size="12" font-weight="600">터빈 hub 117 m = 해발 1,060.5 m</text>
+      <text x="628" y="104" fill="#8b93a7" font-size="11">V126 · U136 · 17기 전부 같은 높이</text>
+
+      <text x="126" y="346" fill="#f85149" font-size="11.5">GFS의 100 m 상공은 LDAPS 지면보다도 344 m 아래다 — 이 격자에서 "100 m AGL"은 산 속이다.</text>
+      <text x="126" y="366" fill="#8b93a7" font-size="11">세로 축척만 실측값이다. 가로 방향은 개략도이며 격자 배치를 나타내지 않는다.</text>
+    </svg>
+    <p class="cap">LDAPS <code>surface_0_h</code>는 16격자에서 <strong class="num">868.8~1001.2 m</strong>(평균
+    <strong class="num">943.5</strong>)이고 <code>sp</code>·<code>2t</code>로 역산한 고도는
+    <strong class="num">914.7 m</strong>다. GFS는 같은 역산이 <strong class="num">499.3 m</strong>를 준다.
+    두 source의 2 m 기온 차 <strong class="num">2.39 K</strong>를 기온감률 6.5 K/km로 나누면
+    <strong class="num">368 m</strong>, 기압 역산 차는 <strong class="num">415.3 m</strong> —
+    <strong>독립인 두 방법이 같은 크기를 가리킨다.</strong>
+    좌표는 실측값에서 계산해 배치했고, PNG로 렌더해 <strong>겹침이 없음을 눈으로 확인했다.</strong></p>
+
+    <div class="decision">
+      <p style="margin:0"><strong>그래서 hub-height 보정의 주 경로는 LDAPS다.</strong> GFS 100 m 바람을
+      "hub-height 바람"이라 부르면 그 이름이 틀린다. 같은 이유로 <code>surface_0_sp</code>의 source
+      spread는 예보 불일치가 아니라 <strong>지형 불일치</strong>다 — 대신 해면 기준인
+      <code>meanSea_0_prmsl</code>을 쓴다(실측 상관 <strong class="num">0.9859</strong>).</p>
+    </div>
+
+    <h2>설계서 04 5.2절 표를 실측으로 깎았다 — 여섯 줄 중 셋은 성립하지 않는다</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>후보</th><th>판정</th><th>근거 (2026-08-05 실측)</th></tr></thead>
+      <tbody>
+        <tr><td>Nearest/IDW grid</td><td class="ok"><strong>채택 완료</strong></td><td>M0~M3에서 이미 승격 (<code>spatial_idw2_all_group</code>, 231 피처)</td></tr>
+        <tr><td>Hub-height wind</td><td><strong>arm <code>P1a</code></strong></td><td>hub height는 세 그룹 전부 <strong>117 m</strong>. LDAPS 전단지수 중앙값 <span class="num">0.2504</span> · GFS <span class="num">0.1558</span></td></tr>
+        <tr><td>Air density</td><td><strong>arm <code>P1b</code></strong></td><td><code>ρ</code> 중앙값 <span class="num">1.1166</span> kg/m³ · 1~99% <span class="num">1.0426~1.2229</span> (폭 16.1%)</td></tr>
+        <tr><td>Wind power density</td><td><strong>arm <code>P1b</code></strong></td><td><code>v³</code> 단독은 단조 변환이라 트리에 <strong>정확히 0</strong>. <code>ρ·v³</code>의 곱만 값을 한다</td></tr>
+        <tr><td>Terrain proxy</td><td class="no"><strong>제외</strong></td><td><code>surface_0_h</code>가 16격자 각각 <strong>유일값 1개</strong>(시간 불변) → 집계·pooling 후 상수. 그룹 차이는 <code>pooled_group_id</code>가 이미 담는다</td></tr>
+        <tr><td>SCADA power curve</td><td class="no"><strong>제외</strong></td><td><code>data/raw/open/test/</code>에 SCADA 파일이 <strong>없다.</strong> 금지 이전에 <strong>불가능</strong>이다</td></tr>
+        <tr><td>로터 면적·기종</td><td class="no"><strong>제외</strong></td><td>V126 <span class="num">0.28871</span> vs U136 <span class="num">0.28913</span> kW/m² — 비출력 차 <strong>0.15%</strong></td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <p>대신 설계서 04 5.1절 P0에 적혀 있었으나 <strong>구현된 적 없는 source spread</strong>를
+    arm <code>P1c</code>로 올린다. 다만 물리량마다 골라야 한다 — 상대습도는 LDAPS 최댓값이
+    <span class="num">110.38%</span>인데 GFS는 <span class="num">100.00%</span>에서 정확히 잘려
+    <strong>같은 이름의 두 컬럼이 같은 양이 아니다.</strong> 단파 복사도 하나는 순(net), 하나는
+    하향 플럭스다. 확인 없이 짝짓지 않는다.</p>
+
+    <h2>arm은 셋이다 — 기전이 다르고 노출 컬럼이 겹치지 않는다</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>arm</th><th>트리가 못 만드는 형태</th><th>새 컬럼</th><th>피처 수</th></tr></thead>
+      <tbody>
+        <tr><td><code>P1a</code> 전단·hub-height</td><td><strong>비 · 지수</strong></td><td>LDAPS 50 m 풍속 · <code>α</code> 2종 · 117 m 외삽 2종</td><td class="num">+35 (550 → 585)</td></tr>
+        <tr><td><code>P1b</code> 밀도·풍력밀도</td><td><strong>곱</strong></td><td>source별 <code>ρ</code> · <code>0.5ρv³</code></td><td class="num">+28 (550 → 578)</td></tr>
+        <tr><td><code>P1c</code> source spread</td><td><strong>차</strong></td><td>10 m 풍속·풍향 원형거리·2 m 기온·비습·해면기압·운량 3종</td><td class="num">+8 (550 → 558)</td></tr>
+        <tr><td>조건부 <code>P1d</code> 합본</td><td>—</td><td>1단계 통과 arm만</td><td class="num">최대 +71 (550 → 621)</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <div class="warn">
+      <p style="margin:0 0 8px"><strong>계산 지점이 arm마다 다르고, 그것이 물리다.</strong>
+      <code>ρ</code>와 <code>v³</code>은 비선형이라 <code>mean(v)³ ≠ mean(v³)</code>이므로
+      <strong>원시 격자 행</strong>에서 계산한 뒤 집계해야 한다(Jensen 부등식). 반면
+      <strong><code>source spread</code>는 원시 격자에서 계산할 수 없다</strong> — LDAPS 16격자와
+      GFS 9격자는 좌표계도 개수도 달라 행 대 행 대응이 없다. 이 비대칭은 데이터의 성질이지
+      구현 편의가 아니다.</p>
+      <p style="margin:0">비용도 여기서 갈린다 — 원시 격자에 컬럼 하나를 더하면
+      <strong>통계 4개 + IDW 3그룹 = 7개</strong>가 늘고, 집계 후에 더하면 <strong>1개</strong>가 는다.</p>
+    </div>
+
+    <h2>크기의 축척 — 새로 생긴 조건 D가 왜 필요한가</h2>
+
+    <svg class="chart" viewBox="0 0 940 350" width="100%" role="img" aria-label="선례인 피처셋 승격 이득이 순위 문턱의 약 4배인 반면, M4가 예상하는 구간은 순위 문턱과 시드 잡음 사이에 걸쳐 있고, arm 셋에서 1위를 고르는 절차의 낙관 편향이 문턱의 41%에 이른다는 것을 보이는 가로 막대 그림.">
+      <line x1="380" y1="42" x2="380" y2="300" stroke="#2a2f3a" stroke-width="1.5"/>
+      <text x="380" y="36" fill="#8b93a7" font-size="10.5" text-anchor="middle" font-family="monospace">0</text>
+
+      <rect x="380" y="52" width="439.4" height="20" fill="#3fb950" opacity="0.55"/>
+      <text x="370" y="66.5" fill="#8b93a7" font-size="12" text-anchor="end">피처셋 승격 선례</text>
+      <text x="825.4" y="66.5" fill="#3fb950" font-size="11.5" font-family="monospace">+0.014210</text>
+
+      <rect x="380" y="88" width="156.9" height="20" fill="#58a6ff" opacity="0.55"/>
+      <text x="370" y="102.5" fill="#8b93a7" font-size="12" text-anchor="end">확정 문턱 (D 보정 후)</text>
+      <text x="542.9" y="102.5" fill="#58a6ff" font-size="11.5" font-family="monospace">+0.005073</text>
+
+      <rect x="380" y="124" width="111.3" height="20" fill="#d29922" opacity="0.55"/>
+      <text x="370" y="138.5" fill="#8b93a7" font-size="12" text-anchor="end">순위 문턱</text>
+      <text x="497.3" y="138.5" fill="#d29922" font-size="11.5" font-family="monospace">+0.003600</text>
+
+      <rect x="380" y="160" width="53.8" height="20" fill="#8b93a7" opacity="0.55"/>
+      <text x="370" y="174.5" fill="#8b93a7" font-size="12" text-anchor="end">시드 잡음 SD</text>
+      <text x="439.8" y="174.5" fill="#8b93a7" font-size="11.5" font-family="monospace">+0.001741</text>
+
+      <rect x="380" y="196" width="45.5" height="20" fill="#f85149" opacity="0.75"/>
+      <text x="370" y="210.5" fill="#e6e9ef" font-size="12" text-anchor="end" font-weight="600">max-of-3 낙관 편향</text>
+      <text x="431.5" y="210.5" fill="#f85149" font-size="11.5" font-family="monospace">+0.001473</text>
+
+      <rect x="318.2" y="232" width="154.6" height="20" fill="#58a6ff" opacity="0.28" stroke="#58a6ff" stroke-width="1" stroke-dasharray="4 3"/>
+      <text x="308" y="246.5" fill="#e6e9ef" font-size="12" text-anchor="end" font-weight="600">M4 예상 구간</text>
+      <text x="480.8" y="246.5" fill="#58a6ff" font-size="11.5" font-family="monospace">−0.002 ~ +0.003</text>
+
+      <rect x="333.8" y="268" width="46.2" height="20" fill="#f85149" opacity="0.55"/>
+      <text x="308" y="282.5" fill="#8b93a7" font-size="12" text-anchor="end">M9 실측 (wide − narrow)</text>
+      <text x="388" y="282.5" fill="#f85149" font-size="11.5" font-family="monospace">−0.001493</text>
+
+      <text x="118" y="326" fill="#8b93a7" font-size="11">선형 축척 · 단위는 total_score. 파선 상자가 이번에 재려는 것이고, 빨강 막대가 그것을 가리는 잡음이다.</text>
+    </svg>
+    <p class="cap">노트북 17이 잰 시드 잡음 바닥 <code class="num">σ_seed = 0.001741</code>에
+    <code>E[max of 3] = 0.8463</code>을 곱하면 <strong class="num">+0.001473</strong>이다.
+    <strong>순위 문턱 <span class="num">0.0036</span>의 41%</strong>이며, arm을 넷으로 늘리면
+    <span class="num">+0.001792</span>로 <strong>문턱의 절반</strong>이 편향으로 사라진다.
+    이것이 arm을 셋으로 묶은 실질적 이유다.</p>
+
+    <h2>채택 조건 — 결과 이전에 못 박았다 (Decision Box ㉛)</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>#</th><th>조건</th><th>실패 시</th></tr></thead>
+      <tbody>
+        <tr><td><strong>A</strong></td><td>재현 게이트 — 통제군이 노트북 16·19 값을 절대차 0.0으로 재현</td><td><strong>중단.</strong> 판정하지 않는다</td></tr>
+        <tr><td><strong>B</strong></td><td>부호 — <code>Δ(total)</code>이 아홉 fold <strong>전부 양수</strong> (0은 양수 아님)</td><td>그 arm 기각</td></tr>
+        <tr><td><strong>C</strong></td><td>크기 — 평균 &gt; <code>0.0036</code> → 확정 / <code>0 &lt; 평균 ≤ 0.0036</code> → 잠정</td><td>—</td></tr>
+        <tr><td><strong>D</strong></td><td><strong>다중 비교 — 채택 arm의 평균에서 <code>0.001473</code>을 빼고 C를 다시 판정</strong></td><td>확정이 아니라 <strong>잠정</strong>으로 내린다</td></tr>
+        <tr><td><strong>E</strong></td><td>성분 — <code>Δ(1-NMAE)</code>가 아홉 fold <strong>전부 음수인 경우가 아닐 것</strong></td><td>그 arm 기각</td></tr>
+        <tr><td><strong>F</strong></td><td>OOF 분할 민감도 — "3블록"과 "마지막 블록"에서 B·C·E 판정 일치</td><td>그 arm 기각</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <p><strong>조건 D가 이번에 새로 생긴 항목이다.</strong> M9는 후보가 <code>narrow</code>·<code>wide</code>
+    둘뿐이라 탐색 자유도가 없었지만, M4는 arm 셋을 나란히 재고 그중 가장 좋은 것을 고른다.
+    <strong>최댓값을 고르는 절차는 그 자체로 낙관 편향을 갖는다</strong> — M7 Decision Box ㉝ 조건 ④가
+    <code>K=2</code>에 대해 <span class="num">+0.000982</span>를 이미 실었고, 이번은 그 확장이다.
+    D는 <strong>크기 판정에만</strong> 걸린다. 편향은 최댓값의 기대 위치를 옮기지, 아홉 fold의 부호를
+    한꺼번에 뒤집지 않는다.</p>
+
+    <h2>M9가 금지한 논증 — 여기서 다시 쓰지 않는다</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>쓰지 않을 논증</th><th>왜 안 되는가</th></tr></thead>
+      <tbody>
+        <tr><td>"학습 구간에서 라벨과 상관이 높으니 좋은 피처다"</td><td>표본 안 연관은 표본 밖 이득이 아니다</td></tr>
+        <tr><td>"feature importance가 높으니 채택한다"</td><td>importance는 <strong>fit 데이터에서</strong> 잰 분할 이득이다. M9는 fit에서 가장 크게 당긴 창(<code>W_2024</code> <span class="num">+0.010815</span>)이 fold에서 가장 크게 잃는 것(F6 <span class="num">−0.006769</span>)을 실측했다</td></tr>
+        <tr><td>"물리적으로 옳은 변환이니 이득이 있을 것이다"</td><td>물리적 정당성은 점수가 아니다. 옳은 변환이 이미 트리가 만들 수 있는 형태면 이득은 0이다</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <p>그래서 importance와 fit 이득은 <strong>진단으로만</strong> 재고 판정에는 fold 성적만 쓴다.
+    그리고 M9가 발견한 역관계 — <strong>fit에서 크게 당긴 쪽이 fold에서 크게 잃는다</strong> — 가
+    피처 축에서도 재현되는지를 <strong>진단 1로 등록</strong>했다. 재현되면 그 관찰은 보정에 국한된
+    성질이 아니라 이 데이터·이 fold 구조의 성질이고, M5 설계에 그대로 반입해야 한다.</p>
+
+    <h2>예상 결말과 반증 조건을 미리 적었다</h2>
+    <div class="warn">
+      <p style="margin:0 0 8px"><strong>가장 가능성 높은 결말은 세 arm 모두 셋째 칸(부호 흔들림)이고
+      통제군을 유지하는 것이다.</strong> 정량 예상: <code>Δ(total)</code> 평균이 세 arm 모두
+      <span class="num">[−0.002, +0.003]</span>에 들고 부호가 5/9~7/9에서 흔들려, 어느 arm도
+      <span class="num">0.005073</span>을 넘지 못한다. arm 순서는 <code>P1a</code> &gt;
+      <code>P1c</code> &gt; <code>P1b</code>로 본다.</p>
+      <p style="margin:0"><strong>근거 셋을 따로 적어 결말과 따로 채점한다</strong> — ① 새 정보가 0이다
+      ② 선례(피처셋 승격 <span class="num">+0.014210</span>)는 <strong>터빈 좌표</strong>라는 행렬 밖
+      정보가 231개 컬럼으로 들어온 것이라 자릿수가 다르다 ③ 550 피처 × 800 트리는 상호작용을 상당히
+      카브할 수 있다. <strong>M9가 "결말은 맞았고 근거는 틀렸다"를 남겼기 때문에</strong> 근거를 따로
+      적는다.</p>
+    </div>
+
+    <p><strong>무엇이 이 예상을 반증하는가</strong>도 미리 적었다 — <code>P1a</code>가 통과하면
+    근거 ③이 틀린 것이고 <strong>전단이 구속조건이었다</strong>는 뜻이다. 세 arm이 <strong>전부 음수
+    평균</strong>이면 지배한 것은 근거 ①②가 아니라 <strong>희석</strong>이고, 그러면 다음 질문은
+    "무엇을 더할까"가 아니라 <strong>"무엇을 뺄까"</strong>가 된다.</p>
+
+    <h2>구현 위험 — 다음 세션이 코드를 만지기 전에 읽을 것</h2>
+    <div class="bad">
+      <p style="margin:0 0 8px">① <strong><code>FeatureSetConfig</code>에 필드를 더하면 기존 프리셋
+      4종의 sha256이 전부 바뀐다.</strong> <code>feature_set_canonical_json()</code>이 dict의 모든 키를
+      직렬화하므로 <code>physics</code> 키를 무조건 넣으면 <code>official_mean</code>의 해시가 달라지고,
+      <strong>이미 제출한 S3·S4의 metadata sidecar에 적힌 <code>resolved_sha256</code>을 새 코드로
+      재현할 수 없게 된다.</strong> 재현성 감사가 조용히 깨지는 종류의 사고다.
+      <strong>결정: <code>physics</code>가 <code>None</code>이면 키를 생략한다.</strong>
+      설계서 08 8.1절에 현재 해시 4개를 못 박아 회귀 테스트를 쓸 수 있게 했다.</p>
+      <p style="margin:0 0 8px">② <strong>파이프라인 삽입 지점.</strong> 물리 파생은 ①(wind vector)
+      바로 뒤·②(집계) 앞, source spread는 ③(pooling) 뒤·④ 앞이다.
+      <strong>기존 550개의 이름과 순서는 한 칸도 바뀌지 않으며</strong>, 이것이 재현 게이트(조건 A)가
+      통과할 수 있는 구조적 이유다.</p>
+      <p style="margin:0">③ <strong>보정은 피처셋에 딸린 것이다.</strong> 현재의
+      <code>b = +0.056~+0.060</code>은 550 피처 모델의 잔차에서 고른 값이라, 통제군의 <code>b</code>를
+      새 arm에 씌우면 <strong>피처 효과와 보정 불일치 효과가 섞인다.</strong> 그래서 arm마다
+      inner OOF 18회가 붙고, arm당 학습이 24회가 된다.</p>
+    </div>
+
+    <h2>계산 비용 — 한 세션 안에서 끝난다</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>단계</th><th>피처</th><th>학습</th><th>예상 시간</th></tr></thead>
+      <tbody>
+        <tr><td>통제군 (재현 게이트)</td><td class="num">550</td><td class="num">24</td><td class="num">374 s</td></tr>
+        <tr><td><code>P1a</code></td><td class="num">585 (+6.4%)</td><td class="num">24</td><td class="num">398 s</td></tr>
+        <tr><td><code>P1b</code></td><td class="num">578 (+5.1%)</td><td class="num">24</td><td class="num">393 s</td></tr>
+        <tr><td><code>P1c</code></td><td class="num">558 (+1.5%)</td><td class="num">24</td><td class="num">379 s</td></tr>
+        <tr><td><strong>1단계 합계</strong></td><td>—</td><td class="num"><strong>96</strong></td><td class="num"><strong>1,544 s ≈ 26분</strong></td></tr>
+        <tr><td>조건부 <code>P1d</code></td><td class="num">621 (+12.9%)</td><td class="num">24</td><td class="num">422 s ≈ 7분</td></tr>
+        <tr><td><strong>최대 합계</strong></td><td>—</td><td class="num"><strong>120</strong></td><td class="num"><strong>약 33분</strong></td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <p>노트북 19 실측(24회 · 374초 · 22코어 · 550 피처)을 피처 수에 비례해 환산했다. 부트스트랩·진단
+    그림은 <strong>추가 학습 0회</strong>다. M9보다 5배 비싸지만 여전히 한 세션 안이며,
+    <strong>GPU는 쓰지 않는다</strong> — LightGBM 배포판은 GPU 빌드가 아니고 Colab으로 보내면
+    코어 수가 줄어 오히려 느려진다.</p>
+
+    <h2>제출 방침 — 사전 등록</h2>
+    <ul>
+      <li><strong>조건 A~F 전부 통과이고 첫째 칸(확정)일 때만 S5를 만든다.</strong> 등록 가설:
+        "arm의 fold 우위가 2025에서도 <strong>같은 부호</strong>로 나타나는가" — 크기가 아니라 부호다</li>
+      <li><strong>잠정이면 채택만 기록하고 제출하지 않는다.</strong> 근거 둘 — (1) M5가 남아 있고
+        <strong>후보를 하나씩 리더보드에 물어보지 않는다</strong>(노트북 15 ㉖·16 ㉙), (2) 잠정 크기는
+        정의상 <span class="num">≤ 0.0036</span>인데 단일 제출 Public SD가 <span class="num">0.0032</span>,
+        paired Δ SD가 <span class="num">0.00211</span>이라 <strong>슬롯을 태워도 답이 나오지 않는다</strong></li>
+      <li>S5를 낸다면 <strong>S3 대비 좋은 기울기 관측점</strong>이다 — 모델·보정·seed를 전부 고정하고
+        <strong>피처셋만</strong> 바꾸는 비교라 06 5.3절 한계 절이 지적한 "두 비교가 같은 것을 재지
+        않는다" 문제가 없다. 다만 점 하나로 전이율을 말하지 않는다</li>
+    </ul>
+
+    <h2>다음 한 작업</h2>
+    <ol>
+      <li>브랜치 <code>feature/dev-dongwon05253-physical-spatial-features</code></li>
+      <li><code>src/baram/features/physics.py</code> 신설 + <code>feature_config</code>에
+        <code>PhysicsConfig</code>(생략 규약·해시 회귀 테스트 포함) + <code>feature_pipeline</code> 삽입 —
+        <strong>기존 프리셋의 컬럼 이름·순서가 한 칸도 안 바뀌는지 테스트로 확인</strong></li>
+      <li><code>pytest</code> · <code>check_notebook_integrity.py</code> 통과 확인</li>
+      <li>그다음 세션에서 <code>notebooks/20_physical_feature_lab.ipynb</code> <strong>작성만</strong> —
+        Drive 마운트·clone·PINNED_COMMIT 금지. <code>pending_execution.txt</code>에 이유와 함께 등록</li>
+      <li><strong>멈추고 사용자에게 "노트북 20을 로컬에서 돌려 주세요"라고 알린다</strong> —
+        약 26~33분 · 22코어 · <strong>GPU 불필요</strong></li>
+      <li>결과 반입 → 판정 → 확정 채택일 때만 프리셋 등록 + S5 재생성. 잠정·기각이면 기록하고
+        <strong>M5(fold OOF 앙상블)</strong>로 넘어간다</li>
+    </ol>
+
+    <div class="warn">
+      <p style="margin:0"><strong>남은 미완료 항목:</strong> ① <code>requirements-ci.txt</code>가 실제
+      노트북 실행 환경과 어긋난다(pandas 2.2.2 vs 3.0.3 · scikit-learn 1.5.1 vs 1.9.0).
+      ② metadata <code>environment</code> 블록에 lightgbm 버전이 빠져 있다(<code>registry.py</code>).
+      ③ 작업 트리에 <code>.claude/</code>·<code>.serena/</code>·<code>bash.exe.stackdump</code>가
+      untracked로 남아 있다 — <strong>처리 방침에 사용자 확인이 필요하다.</strong></p>
+    </div>
+  </div>
+</div>
+</body>
+</html>

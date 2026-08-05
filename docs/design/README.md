@@ -11,7 +11,8 @@
 | [04-final-solution-blueprint.md](04-final-solution-blueprint.md) | 공식 데이터·평가 코드·baseline 공개 후 최종 데이터 분석, 모델링, 발표 산출물 설계 · 7.1절 M0~M3 완료, 작업 모델 `lgbm_pooled`, M6 calibration 진행 중(노트북 16 실행 대기) |
 | [05-feature-set-promotion.md](05-feature-set-promotion.md) | 노트북 랩에서 검증된 피처 3종의 production 승격, 피처셋 config 레이어, 첫 리더보드 제출 설계 · v1.1 구현 완료(G1~G5 통과) · 제출 대기 |
 | [06-preprocessing-guardrails.md](06-preprocessing-guardrails.md) | 전처리 허용 범위와 금지 항목, fit 경계 규칙, 과적합 위험 평가, 용어 사용 규범, 자가 점검 체크리스트 · v1.10 Public 실측 4점·기울기 미확정, 6.1절 규칙 원문 용어 대응표 |
-| [07-calibration-grid-rejudgment.md](07-calibration-grid-rejudgment.md) | 보정 그리드 확장(±0.060 → ±0.120) fold 재판정 설계(M9) · 노트북 19 측정 설계, 채택 조건 A~E 사전 등록, 제출 방침, 정산 규칙 용어 정합 · **설계 단계 — 미구현** |
+| [07-calibration-grid-rejudgment.md](07-calibration-grid-rejudgment.md) | 보정 그리드 확장(±0.060 → ±0.120) fold 재판정 설계(M9) · 노트북 19 측정 설계, 채택 조건 A~E 사전 등록, 제출 방침, 정산 규칙 용어 정합 · **완료 — `narrow` 유지(12절)** |
+| [08-physical-spatial-features.md](08-physical-spatial-features.md) | P1 물리·공간 피처 fold 판정 설계(M4) · arm 3종(전단·hub / 밀도·풍력밀도 / source spread), 노트북 20 측정 설계, 채택 조건 A~F 사전 등록, 현장 실측(터빈 제원·두 source의 지면 고도 차·전단지수·밀도), 구현 위험 · **설계 단계 — 미구현** |
 
 ## 작성 전제
 
