@@ -50,3 +50,13 @@ reports/figures/**
 *.log
 tmp/
 temp/
+
+# 에이전트 도구의 로컬 상태. 커밋 대상이 아니다.
+#   .claude/  : 개인 권한 설정(settings.local.json)과 **등록된 git worktree**가 들어 있다.
+#               지우려면 `git worktree remove`를 거쳐야 하므로 rm으로 다루지 않는다.
+#   .serena/  : Serena MCP 프로젝트 설정과 캐시.
+.claude/
+.serena/
+
+# Windows(MSYS) 크래시 덤프
+*.stackdump
