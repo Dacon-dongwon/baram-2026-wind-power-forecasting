@@ -49,6 +49,16 @@ SLOPE_GRID = np.round(np.arange(0.80, 1.20 + 1e-9, 0.01), 6)
 BINNED_BINS = 5
 BINNED_PASSES = 2
 
+# 확장 그리드. **기록만 하고 적용하지 않는다.** 노트북 17에서 `bias_mae`의 최적 `b`가
+# 여섯 창 중 넷에서 `BIAS_GRID` 상한 `+0.060`에 붙었으므로 전체 학습 창에서도 잘릴
+# 가능성이 높은데, 잘렸는지 여부가 기록으로 남지 않으면 다음 작업(그리드를 넓혀 fold를
+# 다시 판정하는 것)이 근거 없이 시작된다. 반대로 **결과를 보고 넓힌 값을 제출에 쓰면**
+# 사전 등록이 무의미해지므로(노트북 16 10-2절 ①) 적용은 좁은 쪽으로 고정한다.
+WIDE_BIAS_GRID = np.round(np.arange(-0.120, 0.120 + 1e-9, 0.001), 6)
+
+SUBMISSION_BIAS_GRIDS = {"narrow": BIAS_GRID, "wide": WIDE_BIAS_GRID}
+APPLIED_BIAS_GRID = "narrow"
+
 # OOF 분할. 창을 4블록으로 나눠 뒤쪽 3블록을 예측하므로 OOF가 창의 75%를 덮는다.
 # 더 쪼개면 OOF 행은 늘지만 inner 학습 크기가 내려가 최종 모델과의 괴리가 커진다.
 DEFAULT_OOF_BLOCKS = 4
@@ -257,14 +267,30 @@ def fit_none(terms):
   return Calibration("none")
 
 
-def fit_bias_mae(terms):
+def _resolve_bias_grid(grid):
+  """`grid=None`이면 사전 등록된 `BIAS_GRID`. 명시한 경우에만 다른 그리드를 쓴다.
+
+  **기본값을 바꾸지 않는 것이 계약이다.** `fit_calibration()`은 이 인자를 넘기지 않으므로
+  노트북 15·16·17이 부른 경로는 전부 `BIAS_GRID`를 그대로 지난다 — 확장 그리드는
+  제출 배관이 진단으로 한 번 더 fit할 때만 등장한다(`fit_submission_calibration()`).
+  """
+  if grid is None:
+    return BIAS_GRID
+  values = np.asarray(grid, dtype=float)
+  if values.size == 0:
+    raise ValueError("bias 그리드가 비어 있습니다")
+  return values
+
+
+def fit_bias_mae(terms, grid=None):
   """단일 가산 보정, **NMAE 최소**. metric-aware의 대조군이다.
 
   `fit_bias_metric()`과 함수 형태·그리드가 같고 목적함수만 다르다. 두 결과가 갈리는지가
   "metric-aware"라는 말이 내용을 갖는지를 결정한다.
   """
   _require_rows(terms)
-  candidates = _bias_candidates(terms, BIAS_GRID)
+  grid = _resolve_bias_grid(grid)
+  candidates = _bias_candidates(terms, grid)
   errors = []
   for column, shifted in candidates.items():
     actual = terms[column][1]
@@ -272,15 +298,16 @@ def fit_bias_mae(terms):
       continue
     errors.append(np.abs(shifted - actual).mean(axis=-1))
   nmae = np.mean(errors, axis=0)
-  bias = float(BIAS_GRID[_argbest(nmae, BIAS_GRID, maximize=False)])
+  bias = float(grid[_argbest(nmae, grid, maximize=False)])
   return Calibration("bias_mae", {"b": bias}, lambda values: values + bias)
 
 
-def fit_bias_metric(terms):
+def fit_bias_metric(terms, grid=None):
   """단일 가산 보정, **total_score 최대**. 가장 단순한 metric-aware 후보다."""
   _require_rows(terms)
-  scores = _score_shifted(_bias_candidates(terms, BIAS_GRID), terms)
-  bias = float(BIAS_GRID[_argbest(scores, BIAS_GRID)])
+  grid = _resolve_bias_grid(grid)
+  scores = _score_shifted(_bias_candidates(terms, grid), terms)
+  bias = float(grid[_argbest(scores, grid)])
   return Calibration("bias_metric", {"b": bias}, lambda values: values + bias)
 
 
@@ -657,7 +684,196 @@ def describe_oof_blocks(labels, window_name, bounds, blocks=DEFAULT_OOF_BLOCKS):
   return pd.DataFrame(rows)
 
 
+# --------------------------------------------------------------------------------------
+# 제출 배관 — 직렬화와 학습 창 내부 OOF fit (설계서 04 7.1절 M8)
+# --------------------------------------------------------------------------------------
+
+
+# 그리드로 파라미터 하나를 고르는 가산 보정 두 종. 제출 배관은 이 계열만 다룬다 —
+# 파라미터가 `b` 하나라서 **params만으로 transform이 완전히 결정되고**, 그래야 아래
+# 직렬화가 "기록을 옮겼다"가 아니라 "보정을 옮겼다"가 된다.
+_GRID_CALIBRATORS = {
+  "bias_mae": fit_bias_mae,
+  "bias_metric": fit_bias_metric,
+}
+
+
+def calibration_to_dict(calibration):
+  """`Calibration`을 JSON·pickle 가능한 기록으로 바꾼다.
+
+  **`transform`은 lambda라 pickle되지 않는다.** 그래서 `Calibration` 객체를 그대로
+  bundle에 담을 수 없고, 담을 수 있는 형태로 내려놓았다가 `calibration_from_dict()`로
+  세우는 길밖에 없다. 이것이 제약이 아니라 이득인 이유는 `params`가 metadata에 그대로
+  실려 **사람이 읽고 검증할 수 있는 값**이 되기 때문이다.
+  """
+  if calibration.name != "none" and calibration.name not in _GRID_CALIBRATORS:
+    raise ValueError(
+      f"직렬화할 수 없는 보정입니다: {calibration.name!r} "
+      f"(params만으로 복원 가능한 것은 'none'과 {list(_GRID_CALIBRATORS)})"
+    )
+  return {
+    "name": calibration.name,
+    "params": {key: float(value) for key, value in calibration.params.items()},
+  }
+
+
+def calibration_from_dict(record):
+  """`calibration_to_dict()`가 만든 기록에서 `Calibration`을 되세운다.
+
+  fit 절차를 다시 돌지 않는다 — `b` 하나가 보정의 전부이므로, 이 함수가 만든 것과
+  fit이 돌려준 것은 **같은 함수**다. 그 동일성은 테스트가 예측값으로 직접 대조한다.
+  """
+  name = str((record or {}).get("name") or "")
+  params = dict((record or {}).get("params") or {})
+  if name == "none":
+    if params:
+      raise ValueError(f"'none' 보정은 파라미터를 갖지 않습니다: {params}")
+    return Calibration("none")
+  if name not in _GRID_CALIBRATORS:
+    raise ValueError(
+      f"복원할 수 없는 보정입니다: {name!r} (복원 가능: 'none', {list(_GRID_CALIBRATORS)})"
+    )
+  if set(params) != {"b"}:
+    raise ValueError(f"{name}의 파라미터는 b 하나여야 합니다 (받은 값 {sorted(params)})")
+  bias = float(params["b"])
+  return Calibration(name, {"b": bias}, lambda values: values + bias)
+
+
+def _grid_record(terms, base_total, name, grid):
+  """한 그리드에서 fit한 결과와 **상한에 잘렸는지**를 함께 기록한다.
+
+  `clipped`가 이 표의 핵심이다. 최적값이 그리드 경계에 앉았다면 그 값은 데이터가 고른
+  것이 아니라 **그리드가 고른 것**이며(노트북 16이 F6의 Δ=0을 그렇게 설명했다),
+  그 사실이 기록에 없으면 다음 사람은 `b`를 데이터의 답으로 읽는다.
+  """
+  calibration = _GRID_CALIBRATORS[name](terms, grid=grid)
+  bias = float(calibration.params["b"])
+  lower, upper = float(np.min(grid)), float(np.max(grid))
+  total = score_normalized(terms, calibration)
+  return {
+    "min": lower,
+    "max": upper,
+    "step": float(grid[1] - grid[0]) if np.size(grid) > 1 else 0.0,
+    "points": int(np.size(grid)),
+    "params": {"b": bias},
+    "clipped": bool(min(abs(bias - lower), abs(bias - upper)) <= 1e-12),
+    "oof_total": float(total),
+    "oof_delta": float(total - base_total),
+  }
+
+
+def fit_submission_calibration(
+  config,
+  *,
+  labels,
+  ldaps,
+  gfs,
+  train_bounds,
+  turbine_locations=None,
+  name="bias_metric",
+  blocks=DEFAULT_OOF_BLOCKS,
+  grids=None,
+  applied_grid=APPLIED_BIAS_GRID,
+  make_estimator=None,
+  unscored_weight=1.0,
+  window_label="submission",
+):
+  """제출용 보정을 **학습 창 내부 OOF에서만** fit한다 (설계서 04 M8 · 06 2.2절).
+
+  절차는 노트북 16·17이 fold 안에서 한 것과 **정확히 같다**: 학습 창을 `blocks`등분해
+  뒤 블록들을 expanding-window로 예측하고(`inner_oof_blocks()`), 그 OOF 예측 위에서
+  보정을 fit한다. 다른 것은 창 하나뿐이다 — fold는 자기 학습 창을, 제출은 전체 학습
+  창(2022~2024)을 쓴다.
+
+  **`run_window_pooled()`를 그대로 호출한다.** 블록 1이 `train_pooled_bundle()`을 따로
+  적은 이유는 2025 test 구간이 labels 프레임에 아예 없어서였는데, inner OOF는 학습
+  창 **내부**라 그 문제가 없다. 절차가 같다는 것을 문장으로 주장하는 대신 **같은 함수를
+  부르는 것**이 더 강한 보장이다.
+
+  검증 구간 값으로 fit하는 것은 설계서 06 2.2절의 절대 금지다. 여기서 `labels`를 받아
+  쓰지만 참조하는 시간 범위는 `train_bounds` 안쪽뿐이며, 블록마다 학습·OOF 구간이
+  겹치지 않는다는 것은 `inner_oof_blocks()`가 예외로 지킨다.
+
+  좁은 그리드와 확장 그리드를 **둘 다 fit해 기록**하고, 적용은 `applied_grid`(기본
+  `narrow`)로 고정한다. 이유는 `WIDE_BIAS_GRID` 주석에 적었다.
+
+  돌려주는 것은 `Calibration`이 아니라 **기록 dict**다. 그래야 bundle에 담기고
+  metadata로 새어 나가며, 적용 시점에 `calibration_from_dict()`로 세워진다 —
+  보정의 정본이 한 군데뿐이라는 뜻이다.
+  """
+  from baram.gbm import run_window_pooled
+
+  if name not in _GRID_CALIBRATORS:
+    raise ValueError(
+      f"제출 배관이 다루는 보정이 아닙니다: {name!r} (가능: {list(_GRID_CALIBRATORS)})"
+    )
+  grids = dict(SUBMISSION_BIAS_GRIDS if grids is None else grids)
+  if applied_grid not in grids:
+    raise ValueError(f"적용할 그리드가 없습니다: {applied_grid!r} (등록: {list(grids)})")
+
+  splits = inner_oof_blocks(train_bounds[0], train_bounds[1], blocks=blocks)
+  frames, block_records = [], []
+  for split in splits:
+    run = run_window_pooled(
+      config,
+      f"{window_label}#B{split.block}",
+      split.predict_start,
+      split.predict_end,
+      labels=labels,
+      ldaps=ldaps,
+      gfs=gfs,
+      turbine_locations=turbine_locations,
+      make_estimator=make_estimator,
+      train_bounds=split.bounds,
+      unscored_weight=unscored_weight,
+    )
+    frames.append(run.predictions)
+    train_rows = label_mask(labels, split.train_start, split.train_end)
+    oof_rows = label_mask(labels, split.predict_start, split.predict_end)
+    block_records.append(
+      {
+        "block": int(split.block),
+        "train_start_kst": str(split.train_start),
+        "train_end_kst": str(split.train_end),
+        "oof_start_kst": str(split.predict_start),
+        "oof_end_kst": str(split.predict_end),
+        "train_rows": int(train_rows.sum()),
+        "oof_rows": int(oof_rows.sum()),
+        # 0이 아니면 보정이 자기 학습 구간을 보고 fit한 것이다. 기록에 남겨 두면
+        # metadata만 읽고도 그 사고를 확인할 수 있다.
+        "overlap_rows": int((train_rows & oof_rows).sum()),
+        "trained_targets": list(run.trained_targets),
+      }
+    )
+
+  frame = pd.concat(frames)
+  # 라벨이 없는 그룹은 평가 대상 마스크에서 자동으로 빠진다 (W_2022의 Group 3).
+  terms = normalized_terms(labels, frame, frame.index, TARGET_COLS)
+  base_total = score_normalized(terms)
+  grid_records = {
+    grid_name: _grid_record(terms, base_total, name, np.asarray(values, dtype=float))
+    for grid_name, values in grids.items()
+  }
+
+  return {
+    "applied": {"name": name, "params": dict(grid_records[applied_grid]["params"])},
+    "fit": {
+      "procedure": "inner_oof_blocks",
+      "blocks": int(blocks),
+      "train_start_kst": str(pd.Timestamp(train_bounds[0])),
+      "train_end_kst": str(pd.Timestamp(train_bounds[1])),
+      "unscored_weight": float(unscored_weight),
+      "oof_blocks": block_records,
+      "oof_scored_rows": {column: int(pair[0].size) for column, pair in terms.items()},
+      "oof_base_total": float(base_total),
+      "applied_grid": applied_grid,
+      "grids": grid_records,
+    },
+  }
+
+
 __all__ = [
+  "APPLIED_BIAS_GRID",
   "BIAS_GRID",
   "BINNED_BINS",
   "BINNED_PASSES",
@@ -667,11 +883,15 @@ __all__ = [
   "FICR_TIER_EDGES",
   "FICR_TIER_PRICES",
   "SLOPE_GRID",
+  "SUBMISSION_BIAS_GRIDS",
+  "WIDE_BIAS_GRID",
   "Calibration",
   "OofBlock",
   "apply_calibration",
   "band_transition",
   "boundary_density",
+  "calibration_from_dict",
+  "calibration_to_dict",
   "decompose_normalized",
   "describe_oof_blocks",
   "fit_affine_metric",
@@ -681,6 +901,7 @@ __all__ = [
   "fit_calibration",
   "fit_isotonic",
   "fit_none",
+  "fit_submission_calibration",
   "fold_normalized_terms",
   "inner_oof_blocks",
   "nmae_normalized",

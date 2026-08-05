@@ -15,15 +15,19 @@ from sklearn.tree import DecisionTreeRegressor
 
 from baram.calibration import BIAS_GRID
 from baram.calibration import CALIBRATORS
+from baram.calibration import WIDE_BIAS_GRID
 from baram.calibration import Calibration
 from baram.calibration import apply_calibration
 from baram.calibration import band_transition
 from baram.calibration import boundary_density
+from baram.calibration import calibration_from_dict
+from baram.calibration import calibration_to_dict
 from baram.calibration import decompose_normalized
 from baram.calibration import describe_oof_blocks
 from baram.calibration import fit_bias_mae
 from baram.calibration import fit_bias_metric
 from baram.calibration import fit_calibration
+from baram.calibration import fit_submission_calibration
 from baram.calibration import fold_normalized_terms
 from baram.calibration import inner_oof_blocks
 from baram.calibration import nmae_normalized
@@ -689,3 +693,182 @@ def testResidualByPredictionSeparatesTruncationFromShrinkageBySlope():
 def testResidualByPredictionRejectsTooFewRowsForRequestedBins():
   with pytest.raises(ValueError, match="분위로 나눌 수 없습니다"):
     residual_by_prediction({"g": (np.array([0.2, 0.3]), np.array([0.25, 0.35]))}, bins=5)
+
+
+# --------------------------------------------------------------------------------------
+# 9. 제출 배관 — 직렬화와 학습 창 내부 OOF fit (M8 블록 2)
+# --------------------------------------------------------------------------------------
+
+
+SUBMISSION_START, SUBMISSION_HOURS = "2023-01-01 01:00", 24 * 40
+
+
+def makeSubmissionEnv(*, trend=0.0, base=(0.30, 0.60), seed=41):
+  """`fit_submission_calibration()`이 지날 만큼의 합성 라벨·NWP.
+
+  `trend`를 주면 라벨이 시간에 따라 올라간다. expanding-window로 학습하는 inner OOF는
+  과거만 보므로 뒤 블록을 **체계적으로 과소예측**하고, 그러면 최적 `b`가 양수 쪽으로
+  밀려 좁은 그리드 상한에 붙는다 — 잘림 기록이 실제로 켜지는 상황을 만든다.
+  `base`를 낮추면 라벨이 설비용량 상한에 덜 눌려 그 밀림이 더 커진다.
+  """
+  generator = np.random.default_rng(seed)
+  times = pd.date_range(SUBMISSION_START, periods=SUBMISSION_HOURS, freq="h")
+  ramp = np.linspace(0.0, trend, SUBMISSION_HOURS)
+  labels = pd.DataFrame({"kst_dtm": times})
+  for column in TARGET_COLS:
+    factor = np.clip(generator.uniform(*base, size=SUBMISSION_HOURS) + ramp, 0.0, 1.0)
+    labels[column] = factor * CAPACITY_KWH[column]
+  return {
+    "config": get_feature_set("official_mean"),
+    "labels": labels,
+    "ldaps": makeWeatherFrame("ldaps", start=SUBMISSION_START, periods=SUBMISSION_HOURS, seed=51),
+    "gfs": makeWeatherFrame("gfs", start=SUBMISSION_START, periods=SUBMISSION_HOURS, seed=52),
+    "train_bounds": (times.min(), times.max()),
+    "make_estimator": lambda: DecisionTreeRegressor(max_depth=4, random_state=42),
+  }
+
+
+def fitSubmissionCalibrationOn(env, **overrides):
+  return fit_submission_calibration(
+    env["config"],
+    labels=env["labels"],
+    ldaps=env["ldaps"],
+    gfs=env["gfs"],
+    train_bounds=env["train_bounds"],
+    make_estimator=env["make_estimator"],
+    **overrides,
+  )
+
+
+def testSubmissionCalibrationFitsOnlyInsideTheTrainingWindow():
+  """이 테스트가 이 절의 게이트다 — 새면 점수만 조용히 좋아진다 (설계서 06 2.2절)."""
+  env = makeSubmissionEnv()
+  record = fitSubmissionCalibrationOn(env)
+  windowStart, windowEnd = env["train_bounds"]
+
+  blocks = record["fit"]["oof_blocks"]
+  assert [block["block"] for block in blocks] == [1, 2, 3]
+  for block in blocks:
+    trainStart = pd.Timestamp(block["train_start_kst"])
+    trainEnd = pd.Timestamp(block["train_end_kst"])
+    oofStart = pd.Timestamp(block["oof_start_kst"])
+    oofEnd = pd.Timestamp(block["oof_end_kst"])
+    # 학습도 OOF도 전부 학습 창 안쪽이다 — 검증 구간은 한 행도 보지 않는다.
+    assert windowStart <= trainStart <= trainEnd < oofStart <= oofEnd <= windowEnd
+    assert block["overlap_rows"] == 0
+    assert block["train_rows"] > 0 and block["oof_rows"] > 0
+  # OOF 블록이 서로 겹치지 않고 이어진다.
+  assert pd.Timestamp(blocks[0]["oof_end_kst"]) < pd.Timestamp(blocks[1]["oof_start_kst"])
+  assert pd.Timestamp(blocks[1]["oof_end_kst"]) < pd.Timestamp(blocks[2]["oof_start_kst"])
+  assert record["fit"]["train_start_kst"] == str(windowStart)
+  assert record["fit"]["train_end_kst"] == str(windowEnd)
+
+
+def testSubmissionCalibrationRecordsBothGridsAndAppliesTheNarrowOne():
+  """확장 그리드는 **기록만** 한다. 결과를 보고 넓힌 값을 제출에 쓰면 사전 등록이 무의미해진다."""
+  env = makeSubmissionEnv()
+  record = fitSubmissionCalibrationOn(env)
+  grids = record["fit"]["grids"]
+
+  assert set(grids) == {"narrow", "wide"}
+  assert grids["narrow"]["min"] == pytest.approx(BIAS_GRID.min())
+  assert grids["narrow"]["max"] == pytest.approx(BIAS_GRID.max())
+  assert grids["wide"]["min"] == pytest.approx(WIDE_BIAS_GRID.min())
+  assert grids["wide"]["max"] == pytest.approx(WIDE_BIAS_GRID.max())
+  assert grids["wide"]["points"] > grids["narrow"]["points"]
+  # 적용은 좁은 쪽이고, 적용값이 그 그리드의 결과와 같은 객체에서 나와야 한다.
+  assert record["fit"]["applied_grid"] == "narrow"
+  assert record["applied"]["name"] == "bias_metric"
+  assert record["applied"]["params"] == grids["narrow"]["params"]
+  # 확장 그리드는 좁은 그리드를 포함하므로 fit 데이터에서 더 나쁠 수 없다.
+  assert grids["wide"]["oof_delta"] >= grids["narrow"]["oof_delta"] - 1e-12
+
+
+def testSubmissionCalibrationRecordsWhetherTheNarrowGridClipped():
+  """`b`가 경계에 앉으면 그것은 데이터가 아니라 **그리드가 고른 값**일 수 있다."""
+  bound = fitSubmissionCalibrationOn(
+    makeSubmissionEnv(trend=0.60, base=(0.15, 0.40))
+  )["fit"]["grids"]
+  assert bound["narrow"]["clipped"] is True
+  assert bound["narrow"]["params"]["b"] == pytest.approx(BIAS_GRID.max())
+  # 넓히면 같은 데이터에서 더 큰 b를 고른다 — 그리드가 실제로 답을 묶고 있었다는 뜻이다.
+  assert bound["wide"]["params"]["b"] > bound["narrow"]["params"]["b"]
+  assert bound["wide"]["oof_delta"] > bound["narrow"]["oof_delta"]
+
+  flat = fitSubmissionCalibrationOn(makeSubmissionEnv())["fit"]["grids"]
+  assert flat["narrow"]["clipped"] is False
+
+
+def testClippedIsAWarningNotProofThatTheGridBoundTheAnswer():
+  """잘렸는데 확장 그리드가 같은 값을 고르는 경우가 있다 — 그래서 둘 다 기록한다.
+
+  `clipped` 하나만 보고 "그리드가 답을 묶었다"고 읽으면 여기서 틀린다. 확장 그리드를
+  나란히 fit해 두는 것이 그 구분을 실제로 가능하게 만드는 유일한 장치다.
+  """
+  grids = fitSubmissionCalibrationOn(makeSubmissionEnv(trend=0.45))["fit"]["grids"]
+
+  assert grids["narrow"]["clipped"] is True
+  assert grids["wide"]["clipped"] is False
+  assert grids["wide"]["params"]["b"] == pytest.approx(grids["narrow"]["params"]["b"])
+
+
+def testSubmissionCalibrationRejectsUnsupportedNamesAndGrids():
+  env = makeSubmissionEnv()
+  with pytest.raises(ValueError, match="제출 배관이 다루는 보정이 아닙니다"):
+    fitSubmissionCalibrationOn(env, name="isotonic")
+  with pytest.raises(ValueError, match="적용할 그리드가 없습니다"):
+    fitSubmissionCalibrationOn(env, applied_grid="wider")
+
+
+def testCalibrationSurvivesDictRoundTripAsTheSameFunction():
+  """기록이 보정의 정본이 되려면, 되세운 것과 fit이 돌려준 것이 **같은 함수**여야 한다."""
+  terms = makeTerms(bias=-0.03)
+  fitted = fit_bias_metric(terms)
+  restored = calibration_from_dict(calibration_to_dict(fitted))
+
+  probe = np.linspace(0.0, 1.0, 101)
+  assert restored.name == fitted.name
+  assert restored.params == fitted.params
+  assert restored(probe) == pytest.approx(fitted(probe), abs=0.0)
+  # `none`도 왕복한다 — 항등 보정을 적용한 실행과 보정을 끈 실행이 같은 값을 내야 한다.
+  identity = calibration_from_dict(calibration_to_dict(fit_calibration("none", terms)))
+  assert identity(probe) == pytest.approx(np.clip(probe, 0.0, 1.0), abs=0.0)
+
+
+def testCalibrationDictRoundTripSurvivesPickle():
+  """bundle은 pickle로 저장된다. lambda가 아니라 dict을 담는 이유가 이것이다."""
+  import pickle
+
+  record = calibration_to_dict(fit_bias_metric(makeTerms(bias=0.02)))
+  restored = calibration_from_dict(pickle.loads(pickle.dumps(record)))
+
+  probe = np.linspace(0.0, 1.0, 51)
+  assert restored(probe) == pytest.approx(calibration_from_dict(record)(probe), abs=0.0)
+
+
+def testCalibrationSerializationRejectsWhatParamsCannotRebuild():
+  terms = makeTerms()
+  with pytest.raises(ValueError, match="직렬화할 수 없는 보정"):
+    calibration_to_dict(fit_calibration("isotonic", terms))
+  with pytest.raises(ValueError, match="복원할 수 없는 보정"):
+    calibration_from_dict({"name": "isotonic", "params": {"knots": 3}})
+  with pytest.raises(ValueError, match="파라미터는 b 하나"):
+    calibration_from_dict({"name": "bias_metric", "params": {"a": 1.0, "b": 0.0}})
+  with pytest.raises(ValueError, match="파라미터를 갖지 않습니다"):
+    calibration_from_dict({"name": "none", "params": {"b": 0.01}})
+
+
+def testWideGridIsASupersetOfTheRegisteredGrid():
+  """확장 그리드가 좁은 그리드를 **포함**해야 두 결과를 나란히 읽을 수 있다."""
+  assert set(np.round(BIAS_GRID, 6)) <= set(np.round(WIDE_BIAS_GRID, 6))
+  assert WIDE_BIAS_GRID.min() < BIAS_GRID.min() and BIAS_GRID.max() < WIDE_BIAS_GRID.max()
+
+
+def testExplicitGridDoesNotChangeTheRegisteredDefault():
+  """`fit_calibration()` 경로는 노트북 15·16·17이 돈 그대로여야 한다."""
+  terms = makeTerms(bias=-0.02)
+  assert fit_bias_metric(terms).params == fit_bias_metric(terms, grid=BIAS_GRID).params
+  assert fit_bias_metric(terms).params == fit_calibration("bias_metric", terms).params
+  assert fit_bias_mae(terms).params == fit_bias_mae(terms, grid=BIAS_GRID).params
+  # 그리드를 한 점으로 좁히면 그 점이 나와야 한다 — 인자가 실제로 쓰인다는 확인.
+  assert fit_bias_metric(terms, grid=[0.011]).params == {"b": pytest.approx(0.011)}
