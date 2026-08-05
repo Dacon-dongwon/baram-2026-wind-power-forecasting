@@ -64,16 +64,39 @@ def makeWeatherFrame(times, values, source="ldaps"):
   return pd.DataFrame(rows)
 
 
-def createRegisteredModelFiles(tmp_path, *, modelType=None):
-  times = pd.date_range("2024-01-01 01:00:00", periods=5, freq="h")
-  labels = pd.DataFrame(
-    {
-      "kst_dtm": times,
-      "kpx_group_1": [1000.0, 2000.0, 3000.0, 4000.0, 5000.0],
-      "kpx_group_2": [2000.0, 3000.0, 4000.0, 5000.0, 6000.0],
-      "kpx_group_3": [None, None, 3000.0, 4000.0, 5000.0],
-    }
-  )
+def makeCalibrationLabels(hours=72):
+  """보정 fit이 지날 만큼의 라벨.
+
+  `--calibration`은 학습 창을 4블록으로 나눠 뒤 3블록을 OOF로 예측하므로, 5행짜리
+  기본 fixture로는 블록마다 학습 행이 한둘밖에 남지 않는다. 채점 대상(설비용량 10%
+  이상) 행도 충분해야 보정을 fit할 수 있다.
+  """
+  times = pd.date_range("2024-01-01 01:00:00", periods=hours, freq="h")
+  generator = pd.Series(range(hours))
+  frame = pd.DataFrame({"kst_dtm": times})
+  for target, capacity in CAPACITY_KWH.items():
+    # 결정적 톱니 — 시드에 기대지 않고도 채점 행이 골고루 생긴다.
+    factor = 0.25 + 0.55 * ((generator * 7 + len(target)) % 11) / 10.0
+    frame[target] = (factor * capacity).to_numpy()
+  frame.loc[frame.index[:2], "kpx_group_3"] = None
+  return frame
+
+
+def createRegisteredModelFiles(tmp_path, *, modelType=None, labels=None, extraArgs=()):
+  if labels is None:
+    times = pd.date_range("2024-01-01 01:00:00", periods=5, freq="h")
+    labels = pd.DataFrame(
+      {
+        "kst_dtm": times,
+        "kpx_group_1": [1000.0, 2000.0, 3000.0, 4000.0, 5000.0],
+        "kpx_group_2": [2000.0, 3000.0, 4000.0, 5000.0, 6000.0],
+        "kpx_group_3": [None, None, 3000.0, 4000.0, 5000.0],
+      }
+    )
+  times = pd.to_datetime(labels["kst_dtm"])
+  # 5행 fixture에서 [1..5]·[10..50]과 같은 값이라 기존 테스트의 입력이 바뀌지 않는다.
+  ldapsValues = [index + 1 for index in range(len(labels))]
+  gfsValues = [value * 10 for value in ldapsValues]
   labelsPath = tmp_path / "train_labels.csv"
   ldapsPath = tmp_path / "ldaps_train.csv"
   gfsPath = tmp_path / "gfs_train.csv"
@@ -81,8 +104,8 @@ def createRegisteredModelFiles(tmp_path, *, modelType=None):
   modelPath = tmp_path / "baseline.pkl"
   registryPath = tmp_path / "run_registry.csv"
   labels.to_csv(labelsPath, index=False, encoding="utf-8-sig")
-  makeWeatherFrame(times, [1, 2, 3, 4, 5]).to_csv(ldapsPath, index=False, encoding="utf-8-sig")
-  makeWeatherFrame(times, [10, 20, 30, 40, 50], source="gfs").to_csv(gfsPath, index=False, encoding="utf-8-sig")
+  makeWeatherFrame(times, ldapsValues).to_csv(ldapsPath, index=False, encoding="utf-8-sig")
+  makeWeatherFrame(times, gfsValues, source="gfs").to_csv(gfsPath, index=False, encoding="utf-8-sig")
   manifestPath.write_text("synthetic manifest", encoding="utf-8")
 
   argv = [
@@ -102,6 +125,7 @@ def createRegisteredModelFiles(tmp_path, *, modelType=None):
     argv += ["--n-estimators", "4", "--n-jobs", "1"]
   else:
     argv += ["--model-type", modelType]
+  argv += list(extraArgs)
 
   status = trainMain(argv)
   return {
@@ -310,6 +334,123 @@ def testPooledRefusesRandomForestHyperparameterArguments():
     with pytest.raises(SystemExit) as excinfo:
       trainMain(["--model-type", "lgbm_pooled", *argument])
     assert excinfo.value.code == 2
+
+
+def runPooledInference(tmp_path, paths, inputs, submissionName):
+  submissionPath = tmp_path / submissionName
+  status = inferenceMain(
+    [
+      "--run",
+      "--model-input", str(paths["model"]),
+      "--model-metadata", str(paths["metadata"]),
+      "--run-registry", str(paths["registry"]),
+      "--sample-submission", str(inputs["sample"]),
+      "--ldaps-test", str(inputs["ldaps"]),
+      "--gfs-test", str(inputs["gfs"]),
+      "--submission-output", str(submissionPath),
+    ]
+  )
+  assert status == 0
+  return pd.read_csv(submissionPath, encoding="utf-8-sig")
+
+
+def createCalibratedModelFiles(tmp_path, *, calibration="bias_metric"):
+  root = tmp_path / f"calibration_{calibration}"
+  root.mkdir()
+  return createRegisteredModelFiles(
+    root,
+    modelType="lgbm_pooled",
+    labels=makeCalibrationLabels(),
+    extraArgs=("--calibration", calibration),
+  )
+
+
+def testCalibrationRecordsBothGridsAndFitsOnlyInsideTheTrainingWindow(tmp_path):
+  """제출 metadata만 읽고도 "무엇을 어디서 fit했는가"가 확인돼야 한다."""
+  pytest.importorskip("lightgbm")
+  paths = createCalibratedModelFiles(tmp_path)
+  metadata = json.loads(paths["metadata"].read_bytes().decode("utf-8"))
+  record = metadata["model"]["calibration"]
+  fit = record["fit"]
+
+  assert metadata["schema_version"] == "1.2"
+  assert record["applied"]["name"] == "bias_metric"
+  assert set(record["applied"]["params"]) == {"b"}
+  # 좁은 쪽을 적용하고 확장 그리드는 기록만 한다 (사용자 결정).
+  assert fit["applied_grid"] == "narrow"
+  assert set(fit["grids"]) == {"narrow", "wide"}
+  assert fit["grids"]["narrow"]["min"] == pytest.approx(-0.060)
+  assert fit["grids"]["wide"]["min"] == pytest.approx(-0.120)
+  assert record["applied"]["params"] == fit["grids"]["narrow"]["params"]
+  # OOF가 학습 창 밖을 보지 않았다는 것이 metadata에 남아야 한다 (설계서 06 2.2절).
+  assert fit["procedure"] == "inner_oof_blocks"
+  assert len(fit["oof_blocks"]) == fit["blocks"] - 1
+  assert all(block["overlap_rows"] == 0 for block in fit["oof_blocks"])
+  windowStart = pd.Timestamp(fit["train_start_kst"])
+  windowEnd = pd.Timestamp(fit["train_end_kst"])
+  for block in fit["oof_blocks"]:
+    assert windowStart <= pd.Timestamp(block["train_start_kst"])
+    assert pd.Timestamp(block["train_end_kst"]) < pd.Timestamp(block["oof_start_kst"])
+    assert pd.Timestamp(block["oof_end_kst"]) <= windowEnd
+
+
+def testCalibratedInferenceShiftsPredictionsByExactlyTheRecordedBias(tmp_path):
+  """추론이 **기록된 값 그대로** 적용했는지를 예측값 차이로 직접 잰다.
+
+  두 실행의 outer 모델은 같은 데이터·같은 seed라 보정 전 예측이 동일하다. 그래서
+  차이가 남는다면 그것은 보정뿐이고, 그 크기가 `b × 설비용량`이어야 한다.
+  """
+  pytest.importorskip("lightgbm")
+  inputs = makeInferenceInputs(tmp_path)
+  plainPaths = createCalibratedModelFiles(tmp_path, calibration="none")
+  calibratedPaths = createCalibratedModelFiles(tmp_path, calibration="bias_metric")
+
+  plain = runPooledInference(tmp_path, plainPaths, inputs, "submission_none.csv")
+  calibrated = runPooledInference(tmp_path, calibratedPaths, inputs, "submission_bias.csv")
+
+  metadata = json.loads(calibratedPaths["metadata"].read_bytes().decode("utf-8"))
+  bias = metadata["model"]["calibration"]["applied"]["params"]["b"]
+  assert bias != 0.0
+
+  for target, capacity in CAPACITY_KWH.items():
+    expected = (plain[target] / capacity + bias).clip(0.0, 1.0) * capacity
+    assert calibrated[target].to_numpy() == pytest.approx(expected.to_numpy(), abs=1e-6)
+    assert calibrated[target].between(0, capacity).all()
+
+
+def testCalibrationNoneLeavesTheBlockOnePathUntouched(tmp_path):
+  """`--calibration none`은 기록도 남기지 않는다 — 보정을 끈 실행과 없던 세대가 같아야 한다."""
+  pytest.importorskip("lightgbm")
+  inputs = makeInferenceInputs(tmp_path)
+  explicitPaths = createCalibratedModelFiles(tmp_path, calibration="none")
+  metadata = json.loads(explicitPaths["metadata"].read_bytes().decode("utf-8"))
+
+  assert metadata["model"]["calibration"] is None
+  # 기본값도 none이므로 인자를 주지 않은 실행과 예측이 같아야 한다.
+  defaultRoot = tmp_path / "default_calibration"
+  defaultRoot.mkdir()
+  defaultPaths = createRegisteredModelFiles(
+    defaultRoot, modelType="lgbm_pooled", labels=makeCalibrationLabels()
+  )
+  explicit = runPooledInference(tmp_path, explicitPaths, inputs, "submission_explicit.csv")
+  default = runPooledInference(tmp_path, defaultPaths, inputs, "submission_default.csv")
+
+  assert json.loads(defaultPaths["metadata"].read_bytes().decode("utf-8"))["model"]["calibration"] is None
+  for target in CAPACITY_KWH:
+    assert explicit[target].to_numpy() == pytest.approx(default[target].to_numpy(), abs=0.0)
+
+
+def testCalibrationRequiresThePooledModel():
+  """RandomForest 경로에는 OOF 예측을 만드는 절차가 없다. 통과시키면 보정 없는 제출물이 나온다."""
+  with pytest.raises(SystemExit) as excinfo:
+    trainMain(["--calibration", "bias_metric"])
+  assert excinfo.value.code == 2
+  with pytest.raises(SystemExit) as excinfo:
+    trainMain(["--model-type", "rf", "--calibration", "bias_metric"])
+  assert excinfo.value.code == 2
+  # 기본값(none)은 두 모델에서 모두 통과한다.
+  assert trainMain(["--model-type", "rf"]) == 0
+  assert trainMain(["--model-type", "lgbm_pooled", "--calibration", "none"]) == 0
 
 
 def testInferenceWriterUsesValidatedCanonicalBytesForLedgerHash(tmp_path):

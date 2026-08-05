@@ -15,6 +15,8 @@ import pandas as pd
 
 from baram.baseline import BaselineFeatureSet
 from baram.baseline import train_random_forest_baseline
+from baram.calibration import DEFAULT_OOF_BLOCKS
+from baram.calibration import fit_submission_calibration
 from baram.feature_config import DEFAULT_FEATURE_SET, FEATURE_SETS, resolve_feature_set
 from baram.feature_pipeline import build_train_features
 from baram.features.turbine_metadata import load_turbine_locations
@@ -39,6 +41,13 @@ MODEL_TYPE_RF = "rf"
 MODEL_TYPE_LGBM_POOLED = "lgbm_pooled"
 MODEL_TYPES = (MODEL_TYPE_RF, MODEL_TYPE_LGBM_POOLED)
 DEFAULT_MODEL_TYPE = MODEL_TYPE_RF
+
+# 적용 가능한 보정. 기본값이 `none`인 것도 같은 이유의 계약이다 — 보정은 예측값을
+# 실제로 옮기므로, 켜지 않은 실행이 조용히 켜지면 registry의 과거 행과 비교할 수 없다.
+CALIBRATION_NONE = "none"
+CALIBRATION_BIAS_METRIC = "bias_metric"
+CALIBRATIONS = (CALIBRATION_NONE, CALIBRATION_BIAS_METRIC)
+DEFAULT_CALIBRATION = CALIBRATION_NONE
 
 # RandomForest 전용 인자의 기본값. CLI 기본값을 None으로 두고 여기서 채우는 이유는
 # "사용자가 지정했는가"를 구분하기 위해서다 — lgbm_pooled는 하이퍼파라미터가 고정이라
@@ -83,6 +92,16 @@ def build_parser():
       "lgbm_pooled는 설계서 04 M3의 pooled GBM이며 세 그룹을 한 모델로 학습합니다"
     ),
   )
+  parser.add_argument(
+    "--calibration",
+    choices=sorted(CALIBRATIONS),
+    default=DEFAULT_CALIBRATION,
+    help=(
+      f"제출 예측에 적용할 보정 (기본값 {DEFAULT_CALIBRATION}). "
+      f"bias_metric은 학습 창 내부 {DEFAULT_OOF_BLOCKS}블록 OOF에서만 fit하며 "
+      "lgbm_pooled에서만 지정할 수 있습니다"
+    ),
+  )
   parser.add_argument("--created-at-kst", help="재현용 KST 실행 시각. 기본값은 현재 시각입니다.")
   parser.add_argument("--seed", type=int, default=42, help="모델 random_state")
   parser.add_argument(
@@ -114,6 +133,13 @@ def _require_model_options(parser, args):
   CLI에서 조용히 무시하면 사용자는 자기가 준 값이 반영됐다고 믿는다 — 그래서 막는다.
   """
   if args.model_type != MODEL_TYPE_LGBM_POOLED:
+    # 보정의 OOF 예측은 `gbm.run_window_pooled()`가 만든다. RandomForest 경로에 그
+    # 절차가 없는데 인자만 받아 두면, 통과한 명령이 보정 없는 제출물을 내놓는다.
+    if args.calibration != CALIBRATION_NONE:
+      parser.error(
+        f"--calibration {args.calibration}는 --model-type {MODEL_TYPE_LGBM_POOLED}에서만 "
+        f"쓸 수 있습니다 (받은 model-type: {args.model_type})"
+      )
     return
   supplied = [
     name
@@ -227,6 +253,59 @@ def _build_run_config(args):
   )
 
 
+def _time_normalized(frame, column):
+  """시간 컬럼만 datetime으로 바꾼 **사본**을 돌려준다.
+
+  CSV에서 읽은 프레임은 시간이 문자열이라 `folds.label_mask()`·`folds.weather_slice()`의
+  `pd.Timestamp` 비교가 성립하지 않는다. 그런데 같은 프레임이 data profile과 feature
+  build에도 들어가므로 제자리에서 바꾸면 보정을 켠 실행과 끄고 돌린 실행의 metadata가
+  갈릴 수 있다. 사본으로 가르면 `--calibration none`이 기존 경로와 **같은 입력**을 지난다.
+  """
+  return frame.assign(**{column: pd.to_datetime(frame[column])})
+
+
+def _fit_submission_calibration_from_args(args, feature_set, turbine_locations, make_estimator, frames):
+  """CLI 인자에서 보정을 fit한다. `--calibration none`이면 아무것도 하지 않는다.
+
+  학습 창은 **라벨 프레임의 시간 범위 그대로**다. 모델이 그 전 구간으로 학습하므로
+  (`train_pooled_bundle()`은 행을 고르지 않는다) OOF 창도 같아야 "학습 창 내부에서만
+  fit했다"가 성립한다. 창을 상수로 적어 두면 라벨 파일이 바뀔 때 조용히 어긋난다.
+  """
+  if args.calibration == CALIBRATION_NONE:
+    return None
+  labels = _time_normalized(frames["train_labels"], "kst_dtm")
+  times = labels["kst_dtm"]
+  return fit_submission_calibration(
+    feature_set,
+    labels=labels,
+    ldaps=_time_normalized(frames["ldaps_train"], "forecast_kst_dtm"),
+    gfs=_time_normalized(frames["gfs_train"], "forecast_kst_dtm"),
+    turbine_locations=turbine_locations,
+    train_bounds=(times.min(), times.max()),
+    name=args.calibration,
+    make_estimator=make_estimator,
+    window_label="submission",
+  )
+
+
+def _describe_calibration(record):
+  """실행 로그 한 줄. 적용한 파라미터와 **그리드에 잘렸는지**를 함께 찍는다."""
+  if record is None:
+    return f"calibration={CALIBRATION_NONE}"
+  applied = record["applied"]
+  fit = record["fit"]
+  grid = fit["grids"][fit["applied_grid"]]
+  params = " ".join(f"{key}={value:+.6f}" for key, value in applied["params"].items())
+  clipped = " ".join(
+    f"{name}{'(clipped)' if entry['clipped'] else ''}={entry['params']['b']:+.6f}"
+    for name, entry in sorted(fit["grids"].items())
+  )
+  return (
+    f"calibration={applied['name']} {params} grid={fit['applied_grid']} "
+    f"clipped={grid['clipped']} | {clipped}"
+  )
+
+
 def run_train(args):
   metadata_output = _validate_output_paths(args)
   resolved_feature_set, turbine_locations = resolve_training_feature_set(args)
@@ -247,14 +326,26 @@ def run_train(args):
     weather=pd.DataFrame(),
   )
   config = _build_run_config(args)
+  calibration_record = None
   if args.model_type == MODEL_TYPE_LGBM_POOLED:
     params = config.effective_model_params()
+    make_estimator = lambda: make_lightgbm(**params)
+    # 보정을 먼저 fit한다. OOF 학습이 실패하면 모델 artifact를 만들기 전에 멈추는 편이
+    # 낫다 — 저장된 뒤에 터지면 보정 없는 bundle이 registry에 남는다.
+    calibration_record = _fit_submission_calibration_from_args(
+      args,
+      resolved_feature_set.config,
+      turbine_locations,
+      make_estimator,
+      {"train_labels": train_labels, "ldaps_train": ldaps_train, "gfs_train": gfs_train},
+    )
     bundle = train_pooled_bundle(
       train_features.X,
       train_features.frame,
       target_feature_columns=build.target_feature_columns,
-      make_estimator=lambda: make_lightgbm(**params),
+      make_estimator=make_estimator,
       spatial_poolers=build.spatial_poolers,
+      calibration=calibration_record,
     )
   else:
     bundle = train_random_forest_baseline(
@@ -312,6 +403,7 @@ def run_train(args):
   print(f"saved_metadata={saved.metadata_path}")
   print(f"run_registry={args.registry_output}")
   print(f"run_id={artifact.metadata['run_id']}")
+  print(_describe_calibration(calibration_record))
   return artifact
 
 

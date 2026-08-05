@@ -13,6 +13,8 @@ import pandas as pd
 
 from baram.baseline import build_submission
 from baram.baseline import predict_random_forest_baseline
+from baram.calibration import apply_calibration
+from baram.calibration import calibration_from_dict
 from baram.feature_pipeline import build_test_features
 from baram.gbm import PooledBundle
 from baram.gbm import predict_pooled_bundle
@@ -96,6 +98,23 @@ def _predict_with_bundle(bundle, inference_matrix):
   return predict_random_forest_baseline(bundle, inference_matrix)
 
 
+def _calibration_from_metadata(metadata):
+  """metadata에 적힌 보정을 되세운다. 기록이 없으면 `None`이다.
+
+  **보정 종류도 CLI 인자로 받지 않는다** — 모델 종류와 같은 이유다. 어떤 보정을
+  적용할지는 학습이 정했고 그 결정은 sidecar에 적혀 있다. 여기서 다시 물으면
+  학습이 fit한 것과 다른 값을 적용할 자리가 생긴다.
+
+  metadata를 신뢰할 수 있는 것은 `registry.load_registered_model_artifact()`가
+  registry hash로 sidecar를 검증하고 **pickle에 담긴 기록과 대조**한 뒤이기 때문이다.
+  schema 1.1 이하의 sidecar에는 이 블록이 없고, 그 세대에는 보정 배관 자체가 없었다.
+  """
+  record = (metadata.get("model") or {}).get("calibration")
+  if not record:
+    return None
+  return calibration_from_dict(record["applied"])
+
+
 def run_inference(args):
   _validate_output_paths(args)
   bundle, metadata = load_registered_model_artifact(
@@ -124,6 +143,9 @@ def run_inference(args):
       f"(피처셋={feature_set.name})"
     )
   predictions = _predict_with_bundle(bundle, inference_matrix)
+  calibration = _calibration_from_metadata(metadata)
+  if calibration is not None:
+    predictions = apply_calibration(predictions, calibration)
   submission = build_submission(sample_submission, predictions)
   artifact = build_validated_submission_artifact(
     submission,
@@ -152,6 +174,7 @@ def run_inference(args):
   else:
     print("submission_output=not_requested")
   print(f"submission_sha256={artifact.sha256}")
+  print(f"calibration={'none' if calibration is None else calibration.describe()}")
   return artifact
 
 
