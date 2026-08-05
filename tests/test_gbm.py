@@ -11,6 +11,13 @@ import pandas as pd
 import pytest
 from sklearn.tree import DecisionTreeRegressor
 
+from baram.calibration import DEFAULT_OOF_BLOCKS
+from baram.calibration import apply_calibration
+from baram.calibration import calibration_from_dict
+from baram.calibration import fit_calibration
+from baram.calibration import fit_submission_calibration
+from baram.calibration import inner_oof_blocks
+from baram.calibration import normalized_terms
 from baram.feature_config import get_feature_set
 from baram.feature_pipeline import build_test_features
 from baram.feature_pipeline import build_train_features
@@ -389,6 +396,74 @@ def testSubmissionPathMatchesFoldPathForTheAlignedArmToo(pooledEnv):
   )
   assert bundle.unscored_weight == 0.0
   assert bundle.scored_train_rows == foldRun.scored_train_rows
+
+
+def foldPathCalibration(env, labels, *, presetName="spatial_idw2_all_group"):
+  """노트북 16·17이 fold 안에서 한 절차를 **손으로 다시 적은** 것.
+
+  `fit_submission_calibration()`이 그 절차와 같다는 주장을 문장이 아니라 값으로 세운다.
+  같은 함수를 부르므로 같아야 하지만, 배관이 인자를 잘못 넘기면 조용히 갈라진다 —
+  예컨대 창을 다른 것으로 주거나 블록 수를 바꾸면 여기서 드러난다.
+  """
+  config = get_feature_set(presetName)
+  frames = []
+  for split in inner_oof_blocks(*TRAIN_WINDOWS[TINY_WINDOW], blocks=DEFAULT_OOF_BLOCKS):
+    run = run_window_pooled(
+      config, f"{TINY_WINDOW}#B{split.block}", split.predict_start, split.predict_end,
+      labels=labels, ldaps=env["ldaps"], gfs=env["gfs"],
+      turbine_locations=env["turbines"], make_estimator=makeTree,
+      train_bounds=split.bounds,
+    )
+    frames.append(run.predictions)
+  frame = pd.concat(frames)
+  terms = normalized_terms(labels, frame, frame.index, TARGET_COLS)
+  return fit_calibration("bias_metric", terms)
+
+
+def testCalibratedSubmissionPathReproducesTheFoldProcedureExactly(pooledEnv):
+  """**블록 2의 게이트다.** 보정까지 붙인 두 경로가 같은 예측을 내야 한다.
+
+  블록 1이 모델을 대조했다면 여기서는 **보정된 결과**를 대조한다. `b`가 다르면 제출물은
+  fold가 판정한 그 조합이 아니고, 그러면 F0 = 0.629675라는 근거가 제출물에 붙지 않는다.
+  """
+  labels = makeLabels()
+  record = fit_submission_calibration(
+    get_feature_set("spatial_idw2_all_group"),
+    labels=labels,
+    ldaps=pooledEnv["ldaps"],
+    gfs=pooledEnv["gfs"],
+    turbine_locations=pooledEnv["turbines"],
+    train_bounds=TRAIN_WINDOWS[TINY_WINDOW],
+    make_estimator=makeTree,
+  )
+  expected = foldPathCalibration(pooledEnv, labels)
+  assert record["applied"]["params"]["b"] == expected.params["b"]
+
+  foldRun = runPooled(pooledEnv, labels)
+  bundle, testMatrix = buildSubmissionPath(pooledEnv, labels, calibration=record)
+  # 추론은 pickle을 건너온 기록에서 보정을 세운다 — CLI가 하는 것과 같은 순서다.
+  restored = pickle.loads(pickle.dumps(bundle, protocol=pickle.HIGHEST_PROTOCOL))
+  applied = calibration_from_dict(restored.calibration["applied"])
+
+  np.testing.assert_array_equal(
+    apply_calibration(predict_pooled_bundle(restored, testMatrix), applied).to_numpy(),
+    apply_calibration(foldRun.predictions, expected).to_numpy(),
+  )
+
+
+def testCalibrationRecordRidesInsideTheBundleAcrossPickle(pooledEnv):
+  """보정 기록이 bundle에 실려야 registry가 sidecar와 대조할 값을 갖는다."""
+  record = {
+    "applied": {"name": "bias_metric", "params": {"b": 0.017}},
+    "fit": {"procedure": "inner_oof_blocks", "blocks": 4, "applied_grid": "narrow"},
+  }
+  bundle, _ = buildSubmissionPath(pooledEnv, makeLabels(), calibration=record)
+  restored = pickle.loads(pickle.dumps(bundle, protocol=pickle.HIGHEST_PROTOCOL))
+
+  assert restored.calibration == record
+  # 보정을 주지 않으면 `None`이다 — 블록 1 세대와 같은 모양이어야 한다.
+  plain, _ = buildSubmissionPath(pooledEnv, makeLabels())
+  assert plain.calibration is None
 
 
 def testBundleSurvivesPickleAndPredictsIdentically(pooledEnv):

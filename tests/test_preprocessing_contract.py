@@ -8,6 +8,7 @@ from baram.feature_config import (
   resolve_feature_set,
 )
 from baram.registry import (
+  LEGACY_METADATA_SCHEMA_VERSIONS,
   MODEL_METADATA_SCHEMA_VERSION,
   PREPROCESSING_CONTRACT,
   build_feature_set_record,
@@ -79,8 +80,11 @@ class TestDerivedContract:
 
 
 class TestFeatureSetRecord:
-  def test_metadata_schema는_1_1이다(self):
-    assert MODEL_METADATA_SCHEMA_VERSION == "1.1"
+  def test_metadata_schema는_1_2이다(self):
+    # 1.2에서 `model.calibration` 블록이 늘었다. 1.1은 그 블록이 없는 세대이며
+    # 보정 배관 자체가 없었으므로 "보정 없음"으로 읽는 것이 맞는 해석이다.
+    assert MODEL_METADATA_SCHEMA_VERSION == "1.2"
+    assert "1.1" in LEGACY_METADATA_SCHEMA_VERSIONS
 
   def test_legacy_경로는_official_mean으로_기록한다(self):
     record = build_feature_set_record()

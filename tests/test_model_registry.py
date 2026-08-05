@@ -21,6 +21,7 @@ from baram.registry import (
   update_run_registry_submission,
 )
 from baram.reproducibility import BaselineRunConfig
+from baram.reproducibility import stable_json_dumps
 
 
 def makeWeatherFrame(times, values, *, missing_last=False):
@@ -151,6 +152,64 @@ def testBuildModelArtifactRejectsFeatureOrderDrift():
       data_manifest_sha256="1" * 64,
       created_at_kst="2026-07-11T09:00:00+09:00",
     )
+
+
+CALIBRATION_RECORD = {
+  "applied": {"name": "bias_metric", "params": {"b": 0.042}},
+  "fit": {"procedure": "inner_oof_blocks", "blocks": 4, "applied_grid": "narrow"},
+}
+
+
+def testModelArtifactCarriesTheBundleCalibrationIntoMetadata():
+  """보정 기록은 bundle에서 읽는다 — 인자로 받으면 pickle과 sidecar가 갈릴 자리가 생긴다.
+
+  registry는 모델 종류를 가리지 않는다. `getattr`로 읽으므로 보정을 들고 있는 bundle이면
+  무엇이든 같은 자리에 실린다.
+  """
+  _, _, bundle, profile, config, plain = makeModelContext()
+  assert plain.metadata["model"]["calibration"] is None
+
+  bundle.calibration = CALIBRATION_RECORD
+  artifact = build_model_artifact(
+    bundle=bundle,
+    config=config,
+    data_profile=profile,
+    git_commit="abcdef123456",
+    data_manifest_sha256="1" * 64,
+    created_at_kst="2026-07-11T09:00:00+09:00",
+  )
+
+  assert artifact.metadata["model"]["calibration"] == CALIBRATION_RECORD
+  loadedBundle, loadedMetadata = load_model_artifact_bytes(
+    artifact.model_bytes,
+    artifact.metadata_bytes,
+  )
+  assert loadedBundle.calibration == CALIBRATION_RECORD
+  assert loadedMetadata["model"]["calibration"] == CALIBRATION_RECORD
+
+
+def testModelArtifactRejectsCalibrationDriftBetweenPickleAndSidecar():
+  """추론은 metadata에서 보정을 복원한다. 그 값이 pickle과 갈리면 여기서 멈춰야 한다."""
+  _, _, bundle, profile, config, _ = makeModelContext()
+  bundle.calibration = CALIBRATION_RECORD
+  artifact = build_model_artifact(
+    bundle=bundle,
+    config=config,
+    data_profile=profile,
+    git_commit="abcdef123456",
+    data_manifest_sha256="1" * 64,
+    created_at_kst="2026-07-11T09:00:00+09:00",
+  )
+
+  for drifted in [
+    None,
+    {**CALIBRATION_RECORD, "applied": {"name": "bias_metric", "params": {"b": 0.0}}},
+  ]:
+    metadata = copy.deepcopy(artifact.metadata)
+    metadata["model"]["calibration"] = drifted
+    tampered = (stable_json_dumps(metadata) + "\n").encode("utf-8")
+    with pytest.raises(ValueError, match="보정 기록이 metadata와"):
+      load_model_artifact_bytes(artifact.model_bytes, tampered)
 
 
 def testSaveModelArtifactWritesCanonicalBytesAndDefaultSidecar(tmp_path):

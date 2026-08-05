@@ -34,8 +34,10 @@ from baram.reproducibility import (
 )
 
 
-MODEL_METADATA_SCHEMA_VERSION = "1.1"
-LEGACY_METADATA_SCHEMA_VERSIONS = ("1.0",)
+MODEL_METADATA_SCHEMA_VERSION = "1.2"
+# 1.1은 `model.calibration` 블록이 없다. 그 세대의 sidecar는 보정을 쓰지 않은 것으로
+# 읽으며(`.get()`이 None), 그것이 실제로 맞는 해석이다 — 배관 자체가 없었다.
+LEGACY_METADATA_SCHEMA_VERSIONS = ("1.0", "1.1")
 MODEL_METADATA_ENCODING = "utf-8"
 REGISTRY_ENCODING = "utf-8-sig"
 
@@ -569,6 +571,9 @@ def build_model_artifact(
         target: type(model).__name__
         for target, model in getattr(bundle, "models", {}).items()
       },
+      # 보정도 bundle에서 읽는다. 인자로 따로 받으면 pickle에 담긴 것과 sidecar에 적힌
+      # 것이 갈릴 자리가 생기고, 그 갈림은 제출 CSV가 나온 뒤에야 드러난다.
+      "calibration": json.loads(stable_json_dumps(getattr(bundle, "calibration", None))),
     },
     "validation": validation_record,
     "environment": {
@@ -646,6 +651,13 @@ def load_model_artifact_bytes(model_bytes, metadata_bytes, *, expected_metadata_
   }
   if bundle_train_rows != metadata_train_rows:
     raise ValueError("model artifact target별 학습 행 수가 metadata와 일치하지 않습니다")
+
+  # 추론은 보정을 metadata에서 복원한다. 그 값이 pickle에 담긴 것과 같다는 확인을
+  # 여기서 한 번에 끝내면, 복원처가 어디든 "다른 보정을 적용했다"가 성립할 수 없다.
+  metadata_calibration = metadata.get("model", {}).get("calibration")
+  bundle_calibration = json.loads(stable_json_dumps(getattr(bundle, "calibration", None)))
+  if bundle_calibration != metadata_calibration:
+    raise ValueError("model artifact 보정 기록이 metadata와 일치하지 않습니다")
   return bundle, metadata
 
 

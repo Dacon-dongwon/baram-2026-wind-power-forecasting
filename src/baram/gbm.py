@@ -95,6 +95,11 @@ class PooledBundle:
   `feature_columns`는 imputer를 fit한 **superset**이고(= data profile의 컬럼 순서),
   `pooled_feature_columns`는 모델이 실제로 학습한 컬럼이다. all_group 프리셋에서는
   둘이 같지만, 계약을 이름으로 구분해 둬야 inference가 무엇과 대조하는지 헷갈리지 않는다.
+
+  `calibration`은 `calibration.fit_submission_calibration()`이 만든 **기록 dict**이며
+  보정을 쓰지 않았으면 `None`이다. `Calibration` 객체를 그대로 담지 않는 것은 그 안의
+  `transform`이 lambda라 pickle되지 않기 때문이고, dict으로 담으면 registry가 같은 값을
+  metadata에 실어 **pickle과 sidecar가 갈렸는지 로드 시점에 대조**할 수 있다.
   """
 
   imputer: object
@@ -106,6 +111,7 @@ class PooledBundle:
   scored_train_rows: int = 0
   unscored_weight: float = 1.0
   spatial_poolers: dict = None
+  calibration: dict = None
 
   def __post_init__(self):
     if self.spatial_poolers is None:
@@ -301,6 +307,7 @@ def train_pooled_bundle(
   make_estimator=None,
   unscored_weight=1.0,
   spatial_poolers=None,
+  calibration=None,
 ):
   """제출 경로의 pooled 학습 — 모델을 버리지 않고 bundle로 돌려준다 (설계서 04 M8).
 
@@ -313,6 +320,11 @@ def train_pooled_bundle(
   `run_window_pooled()`와 입력 형태가 다른 것은 **제출은 라벨이 없는 구간을 예측**하기
   때문이다. fold 경로는 labels 프레임 하나를 train/predict mask로 나누지만, 2025 test
   구간은 그 프레임에 아예 없다.
+
+  `calibration`은 **여기서 fit하지 않는다.** 보정은 학습 창 내부 OOF에서만 fit해야
+  하는데(설계서 06 2.2절) 그 절차는 이 함수가 받는 완성된 feature matrix가 아니라
+  원자료와 창 경계를 필요로 한다. `calibration.fit_submission_calibration()`이 만든
+  기록을 bundle에 실어 나르기만 하며, 적용은 추론 시점이다.
   """
   from sklearn.impute import SimpleImputer
 
@@ -382,6 +394,7 @@ def train_pooled_bundle(
     scored_train_rows=int(scored.sum()),
     unscored_weight=float(unscored_weight),
     spatial_poolers=dict(spatial_poolers or {}),
+    calibration=None if calibration is None else dict(calibration),
   )
 
 

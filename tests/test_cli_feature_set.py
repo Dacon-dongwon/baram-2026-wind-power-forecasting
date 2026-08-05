@@ -98,7 +98,7 @@ class TestTrainFeatureSetArgument:
     paths = writeTrainInputs(tmp_path)
     assert runTrain(paths) == 0
     _, metadata = readMetadata(paths)
-    assert metadata["schema_version"] == "1.1"
+    assert metadata["schema_version"] == "1.2"
     assert metadata["feature_set"]["name"] == DEFAULT_FEATURE_SET
     assert metadata["feature_set"]["source"] == "preset"
     assert metadata["feature_set"]["scope"] is None
