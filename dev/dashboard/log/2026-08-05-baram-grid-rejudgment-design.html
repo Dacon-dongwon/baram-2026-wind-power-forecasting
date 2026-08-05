@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM 보정 그리드 확장 재판정 설계 (M9)</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  .num { font-variant-numeric:tabular-nums; }
+  .ok { color:var(--done); }
+  .no { color:var(--bad); }
+  .chart { background:#0b0d11; border:1px solid var(--border); border-radius:8px; margin:14px 0 6px; }
+  .cap { color:var(--muted); font-size:.85rem; margin:0 0 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>다음 사이클 설계 — 그리드를 넓히면 정말 나아지는가</h1>
+  <div class="sub">2026-08-05 KST · M9 설계 · <a href="../../../docs/design/07-calibration-grid-rejudgment.md">설계서 07</a> 신설 · 06 v1.10 · 마감까지 <strong>8일 13시간</strong></div>
+
+  <div class="panel">
+    <h2>무엇을 했나</h2>
+    <p>구현하지 않았다. <strong>다음 사이클에 무엇을 재고 어떤 조건이면 채택하는지</strong>를
+    결과 이전에 못 박은 설계 문서를 만들었다. 함께 <strong>정산 규칙 원문을 확인해</strong>
+    우리 코드 이름과 실무 용어의 대응표를 설계서 06에 반입했다.</p>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>산출물</th><th>내용</th></tr></thead>
+      <tbody>
+        <tr><td><code>docs/design/07-calibration-grid-rejudgment.md</code></td><td>신설 — 측정 설계, 채택 조건 A~E, 제출 방침, 실행 순서, 하지 않을 것</td></tr>
+        <tr><td><code>docs/design/06</code> v1.9 → <strong>v1.10</strong></td><td>6.1절 <strong>규칙 원문 용어 대응표</strong> 신설</td></tr>
+        <tr><td><code>docs/design/04</code> 7.1절</td><td><strong>M9</strong> 행 추가 · M8을 완료로 마감</td></tr>
+        <tr><td>필수 검증</td><td><code>pytest</code> <span class="ok">375 passed</span> · <code>check_notebook_integrity.py</code> <span class="ok">19개 통과 · 실행 대기 0</span></td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <h2>정할 것 — <code>APPLIED_BIAS_GRID</code>를 옮길 것인가</h2>
+    <p>M8 블록 2가 남긴 두 창의 기록이 <strong>반대 방향에서 같은 곳</strong>을 가리킨다.</p>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>학습 창</th><th>좁은 최적 <code>b</code></th><th>상한에 잘렸나</th><th>확장 최적 <code>b</code></th><th>OOF Δ (좁음)</th><th>OOF Δ (확장)</th><th>간격</th></tr></thead>
+      <tbody>
+        <tr><td><code>W_2022_2023</code> (게이트)</td><td class="num">+0.056</td><td><strong>아니오</strong></td><td class="num">+0.082</td><td class="num">+0.022911</td><td class="num">+0.023793</td><td class="num">+0.000882</td></tr>
+        <tr><td>제출 창 2022~2024</td><td class="num">+0.060</td><td class="no"><strong>예</strong></td><td class="num">+0.068</td><td class="num">+0.022487</td><td class="num">+0.023498</td><td class="num">+0.001011</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <div class="warn">
+      <p style="margin:0"><strong><code>clipped = false</code>는 그리드가 충분했다는 증거가 아니다.</strong>
+      게이트 창은 잘리지 않았는데도 그리드 밖에 더 나은 점이 있었다. 원인은 목적함수가
+      <strong>비단봉</strong>이라는 것이다 — 게이트 창에서 국소 최대가 <strong>16개</strong> 세어졌다.
+      FICR이 6%·8%에서 끊기는 계단이라 <code>b</code>를 1‰씩 밀 때마다 행 단위로 단가 밴드가
+      들락날락하고, 그 합은 매끈한 봉우리가 아니라 톱니다. 톱니 위에서는 "경계에 안 붙었으니
+      내부 최적"이라는 추론이 성립하지 않는다.</p>
+    </div>
+
+    <h2>크기의 축척 — 우리가 재려는 것은 모든 잡음보다 작다</h2>
+
+    <svg class="chart" viewBox="0 0 940 300" width="100%" role="img" aria-label="확장 그리드의 fit 데이터 간격 두 값이 순위 문턱·표본 잡음·fold 변동보다 모두 작고, 채택된 보정 자체의 Δ보다 24배 작다는 것을 보이는 가로 막대 그림.">
+      <rect x="300" y="40" width="69.2" height="228" fill="#d29922" opacity="0.07"/>
+      <line x1="369.2" y1="40" x2="369.2" y2="268" stroke="#d29922" stroke-width="1.5" stroke-dasharray="5 4" opacity="0.75"/>
+      <text x="369.2" y="34" fill="#d29922" font-size="11" text-anchor="middle" font-family="monospace">순위 문턱</text>
+
+      <rect x="300" y="56" width="471.6" height="20" fill="#3fb950" opacity="0.55"/>
+      <text x="290" y="70.5" fill="#8b93a7" font-size="12" text-anchor="end">보정 Δ — 아홉 fold 평균</text>
+      <text x="779.6" y="70.5" fill="#3fb950" font-size="11.5" font-family="monospace">+0.024522</text>
+
+      <rect x="300" y="92" width="99.8" height="20" fill="#8b93a7" opacity="0.55"/>
+      <text x="290" y="106.5" fill="#8b93a7" font-size="12" text-anchor="end">fold 변동 SD</text>
+      <text x="407.8" y="106.5" fill="#8b93a7" font-size="11.5" font-family="monospace">+0.005190</text>
+
+      <rect x="300" y="128" width="69.2" height="20" fill="#d29922" opacity="0.55"/>
+      <text x="290" y="142.5" fill="#8b93a7" font-size="12" text-anchor="end">순위 문턱 0.0036</text>
+      <text x="379.2" y="142.5" fill="#d29922" font-size="11.5" font-family="monospace">+0.003600</text>
+
+      <rect x="300" y="164" width="40.6" height="20" fill="#8b93a7" opacity="0.55"/>
+      <text x="290" y="178.5" fill="#8b93a7" font-size="12" text-anchor="end">Public paired 잡음 SD</text>
+      <text x="379.2" y="178.5" fill="#8b93a7" font-size="11.5" font-family="monospace">+0.002110</text>
+
+      <rect x="300" y="200" width="19.4" height="20" fill="#58a6ff" opacity="0.95"/>
+      <text x="290" y="214.5" fill="#e6e9ef" font-size="12" text-anchor="end" font-weight="600">확장 간격 — 제출 창</text>
+      <text x="379.2" y="214.5" fill="#58a6ff" font-size="11.5" font-family="monospace">+0.001011</text>
+
+      <rect x="300" y="236" width="17.0" height="20" fill="#58a6ff" opacity="0.95"/>
+      <text x="290" y="250.5" fill="#e6e9ef" font-size="12" text-anchor="end" font-weight="600">확장 간격 — 게이트 창</text>
+      <text x="379.2" y="250.5" fill="#58a6ff" font-size="11.5" font-family="monospace">+0.000882</text>
+
+      <text x="300" y="288" fill="#8b93a7" font-size="11">선형 축척 · 단위는 total_score. 파랑 두 줄이 이번에 재는 것이다.</text>
+    </svg>
+    <p class="cap">파랑 두 값은 <strong>fit한 그 데이터에서의</strong> 간격이다. 표본 밖에서는 보통 더 작아진다 —
+    노트북 16이 잰 "누수 fit − OOF fit" 손실이 이 크기보다 크다. 좌표는 계산으로 내고 같은 배치를
+    PNG로 렌더해 겹침이 없음을 눈으로 확인했다.</p>
+
+    <div class="decision">
+      <p style="margin:0 0 8px"><strong>그래서 예상 결과를 미리 적었다 — 조건 C(크기 &gt; 0.0036)를 통과할 확률은 낮다.</strong>
+      가장 가능성 높은 결말은 <code>narrow</code> 유지다.</p>
+      <p style="margin:0"><strong>그래도 하는 이유:</strong> S3에 실제로 적용된 <code>b = +0.060</code>은
+      <strong>데이터가 고른 값이 아니라 그리드가 고른 값</strong>이다(제출 창 <code>clipped = true</code>).
+      "왜 이 값인가"에 답이 없는 채로 마감을 맞을 수는 없다. 계산 비용은 <strong>약 460초</strong>이고,
+      닫으면 보정 방향 전체를 종료하고 남은 날을 M4·M5에 쓸 수 있다.</p>
+    </div>
+
+    <h2>채택 조건 — 결과 이전에 못 박았다 (Decision Box ㉚)</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>#</th><th>조건</th><th>실패 시</th></tr></thead>
+      <tbody>
+        <tr><td><strong>A</strong></td><td>재현 게이트 — <code>none</code>·<code>narrow</code>가 노트북 16 값을 절대차 0.0으로 재현</td><td><strong>중단.</strong> 판정하지 않는다</td></tr>
+        <tr><td><strong>B</strong></td><td>부호 — <code>Δ(total)</code>이 아홉 fold <strong>전부 양수</strong> (0은 양수 아님)</td><td><code>narrow</code> 유지</td></tr>
+        <tr><td><strong>C</strong></td><td>크기 — <code>Δ(total)</code> 평균 &gt; <code>0.0036</code></td><td><code>narrow</code> 유지. <strong>잠정 우위는 채택 아님</strong></td></tr>
+        <tr><td><strong>D</strong></td><td>성분 — <code>Δ(1-NMAE)</code>가 아홉 fold <strong>전부 음수인 경우가 아닐 것</strong></td><td><code>narrow</code> 유지</td></tr>
+        <tr><td><strong>E</strong></td><td>OOF 분할 민감도 — "3블록"과 "마지막 블록"에서 B·C·D 판정 일치</td><td><code>narrow</code> 유지</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <p><strong>조건 D가 이번에 새로 생긴 항목</strong>이다. 설계서 06 5.3절 판정 ④가 명령한 것이다 —
+    보정의 1-NMAE 기여가 local F0 <code class="num ok">+0.002781</code>에서 Public 2025
+    <code class="num no">−0.002557</code>로 부호가 뒤집혔다. <strong>로컬은 보정의 1-NMAE 쪽을
+    낙관한다.</strong> <code>wide</code>는 <code>b</code>를 더 키우는 방향이므로, 로컬조차 아홉 fold
+    전부에서 1-NMAE가 깎인다고 말한다면 2025 손실은 로컬보다 클 것으로 봐야 한다.</p>
+
+    <div class="warn">
+      <p style="margin:0"><strong>조건 D는 목적함수를 바꾸지 않는다.</strong> 목적함수는 노트북 16
+      Decision Box ㉘대로 <code>total_score</code> 그대로이고, D는 <strong>채택 게이트</strong>로만
+      작동한다. 둘을 섞으면 ㉘을 사후에 뒤집는 것이 된다.</p>
+    </div>
+
+    <h2>사전 등록을 깨지 않는다는 근거</h2>
+    <ul>
+      <li><code>WIDE_BIAS_GRID = ±0.120</code>은 <strong>지금 고르는 값이 아니다.</strong> 커밋
+        <code>f950a7e</code>에서 코드에 박혔고(<code>calibration.py:57</code>), 그때 함께 적힌 주석이
+        "<strong>기록만 하고 적용하지 않는다</strong>"였다. 폭은 좁은 그리드의 정확히 두 배다</li>
+      <li>넓히자는 <strong>동기</strong>는 노트북 16 10-2절의 잘림 관찰이었고, 그 관찰 대상은 fold Δ가
+        아니라 <strong>fit 데이터에서의 파라미터 위치</strong>다 — 성적을 보고 움직인 것이 아니다</li>
+      <li>이번에 고르는 것은 그리드 폭이 아니라 <strong>이미 코드에 있는 두 후보 중 하나</strong>다</li>
+      <li><strong>Public은 이 결정에 들어오지 않는다.</strong> Public이 정당하게 바꾼 것은 결정이 아니라
+        <strong>다음 측정의 항목</strong>이고, 그 항목이 조건 D다</li>
+    </ul>
+
+    <h2>실무 용어 정합 — 규칙 원문을 확인했다</h2>
+    <p><strong>전력시장운영규칙 [별표 2] 정산기준 Ⅴ. "예측제도 참여자에 대한 정산"</strong>
+    (2020-10-01 신설) 원문을 읽고 우리 코드 이름과 대응시켰다. 대회 산식만 보고 이름을 지으면
+    발표와 실무 반입에서 말이 안 통한다.</p>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>이 저장소</th><th>규칙 기호</th><th>규칙 용어</th><th>확인된 내용</th></tr></thead>
+      <tbody>
+        <tr><td><code>CAPACITY_KWH</code></td><td><code>ICW</code></td><td>설비용량</td><td>등록 설비용량에서 고장·정비·출력제어분을 뺀 <strong>유효 설비용량</strong></td></tr>
+        <tr><td><code>EVALUATION_RATIO = 0.10</code></td><td><code>WVF</code></td><td><strong>예측제도 유효성 플래그</strong></td><td>설비이용률 <code>CFW ≥ 10%</code>이면 1, 아니면 0</td></tr>
+        <tr><td><code>FICR_TIER_*</code></td><td><code>FP</code></td><td>기준단가</td><td><code>FER ≤ 6%</code> 4원/kWh · <code>6~8%</code> 3원/kWh · <code>&gt;8%</code> 0원/kWh</td></tr>
+        <tr><td>예측값</td><td><code>FGW</code></td><td>예측발전량</td><td>차수별(총 2차)·시간대별 제출</td></tr>
+        <tr><td>실측</td><td><code>MGOW</code></td><td>전력거래량</td><td>급전지시 등 외부사유 출력제어분 제외</td></tr>
+        <tr><td><code>FICR</code></td><td>—</td><td>(규칙에 없는 이름)</td><td>대회가 만든 비율 지표. 규칙에는 정산금 <code>IFP</code>만 있다</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <div class="bad">
+      <p style="margin:0 0 8px"><strong>둘이 실제로 중요하다.</strong></p>
+      <p style="margin:0 0 8px">① <code>EVALUATION_RATIO = 0.10</code>은 대회가 만든 임의 필터가 아니라
+      <strong>제도 조항</strong>이다. 설계서 06 5.5절이 "평가 행 필터가 만드는 체계적 편향"이라 부른
+      것은 규칙의 <strong>유효성 플래그</strong>이며, 발전이 거의 없는 시간대의 오차 지표가 의미를
+      잃기 때문에 존재한다. 코드 이름은 유지하되 문서·발표에서는 <strong>규칙 용어를 병기</strong>한다.</p>
+      <p style="margin:0">② <strong>우리가 최적화하는 계단은 풍력에서 이미 옛 기준이다.</strong>
+      정산단가는 개정으로 <code>4% 이하 4원 / 4~6% 3원</code>으로 강화됐고 시행일이 태양광
+      <strong>2025-06-01</strong>, <strong>풍력·혼합자원 2026-06-01</strong>(1년 유예)이다.
+      대회 공식 산식은 <code>6%/8%</code>이고 데이터가 2022~2025이므로 <strong><code>metrics.py</code>는
+      고치지 않는다.</strong> 다만 <code>b</code>는 6%·8% <strong>경계 위치에 맞춰</strong> 고른 값이라
+      <strong>현행 제도에 그대로 옮기면 안 된다</strong> — 경계가 좁아지면 최적값도 옮겨진다.</p>
+    </div>
+
+    <h2>물리 정합성 — <code>b</code>가 무풍 시간대에 하는 일</h2>
+    <p><code>b</code>는 <strong>모든 시각에</strong> 같은 값을 더한다. 확장 최적 <code>+0.068</code>은
+    설비용량의 6.8%다.</p>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>그룹</th><th>설비용량</th><th><code>b = +0.060</code></th><th><code>b = +0.068</code></th><th>차이</th></tr></thead>
+      <tbody>
+        <tr><td>Group 1 · 2</td><td class="num">21,600 kWh</td><td class="num">+1,296 kWh/h</td><td class="num">+1,469 kWh/h</td><td class="num">+173</td></tr>
+        <tr><td>Group 3</td><td class="num">21,000 kWh</td><td class="num">+1,260 kWh/h</td><td class="num">+1,428 kWh/h</td><td class="num">+168</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <p>모델이 0을 예측한 <strong>무풍 시각의 제출값이 1,469 kWh가 된다.</strong> 바람이 없는데 발전량을
+    예측하는 것이며, 급전계획에 쓰는 예측이라면 그대로 결함이다. 대회 점수가 이것을 벌하지 않는
+    이유는 그 시각 대부분이 <strong>유효성 플래그에 걸려 채점에서 빠지기</strong> 때문이다.
+    M7이 같은 구조를 이미 쟀다 — 정렬(<code>A</code>)은 비채점 행 NMAE를 <code class="num">+192.3%</code>
+    올리고 전 행 반사실 점수를 <code class="num">−0.023529</code> 떨어뜨렸다.
+    노트북 19는 <code>narrow</code>·<code>wide</code> 각각의 같은 값을 내고 <strong>판정이 아니라
+    가격표로</strong> 남긴다.</p>
+
+    <h2>제출 방침 — 사전 등록</h2>
+    <ul>
+      <li><strong>조건 A~E를 전부 통과할 때만 S5를 만든다.</strong> 등록 가설: "<code>wide</code>의
+        fold 우위가 2025에서도 <strong>같은 부호</strong>로 나타나는가" — 크기가 아니라 부호다</li>
+      <li>통과하지 못하면 <strong>이번 사이클에 제출하지 않는다.</strong> 잴 가설이 없는 제출은
+        슬롯만 태운다</li>
+      <li>S5를 낸다면 최종 채점 선택은 <strong>fold 증거가 가리키는 쪽</strong>이며 Public으로 뒤집지 않는다</li>
+      <li>S5는 <strong>기울기 관측점으로도 값이 있다</strong> — S1→S2(피처셋)·S4→S3(보정 도입)과 달리
+        모델·피처셋·보정 종류를 전부 고정하고 <strong><code>b</code>의 크기만</strong> 바꾸는 비교라,
+        06 5.3절 한계 절이 지적한 "두 비교가 같은 것을 재지 않는다"는 문제가 없다</li>
+    </ul>
+
+    <h2>다음 한 작업</h2>
+    <ol>
+      <li>브랜치 <code>feature/dev-dongwon05253-calibration-grid-rejudgment</code></li>
+      <li><code>notebooks/19_calibration_grid_rejudgment.ipynb</code> <strong>작성만</strong> —
+        Drive 마운트·clone·PINNED_COMMIT 금지. <code>pending_execution.txt</code>에 이유와 함께 등록</li>
+      <li><code>pytest</code> · <code>check_notebook_integrity.py</code> 통과 확인</li>
+      <li><strong>멈추고 사용자에게 "노트북 19를 로컬에서 돌려 주세요"라고 알린다</strong> —
+        약 10분 · 22코어 · <strong>GPU 불필요</strong></li>
+      <li>결과 반입 → 판정 → 통과 시에만 <code>APPLIED_BIAS_GRID</code> 변경 +
+        train CLI에 <code>--bias-grid</code> 플래그 신설(<strong>현재 없다</strong>) + S5 재생성</li>
+    </ol>
+
+    <div class="warn">
+      <p style="margin:0"><strong>남은 미완료 항목:</strong> 원격 <code>claude/</code> 접두사 브랜치 2개
+      (<code>claude/metric-aware-calibration-lab-9d357e</code> · <code>claude/notebook-15-gbm-validation-9eb8a3</code>)가
+      명명 규약을 위반한 채로 남아 있다. <strong>삭제 전 사용자 확인이 필요</strong>하며,
+      2026-08-05 이전 세션에서 질문을 올렸으나 답을 받지 못했다.</p>
+    </div>
+  </div>
+</div>
+</body>
+</html>
