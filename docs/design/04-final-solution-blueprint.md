@@ -209,7 +209,7 @@ baram-2026-wind-power-forecasting/
 | 후보 | 판정 | 근거 (실측) |
 |------|------|-------------|
 | Nearest/IDW grid | **채택 완료** | M0~M3에서 이미 승격됐다(`spatial_idw2_all_group`, 231 피처) |
-| Hub-height wind | **M4 arm `P1a`** | hub height는 세 그룹 전부 **117 m**. 주 경로는 **LDAPS**다 — GFS 지면이 약 415 m 낮아 GFS의 100 m AGL은 hub보다 450 m 아래다 |
+| Hub-height wind | **M4 arm `P1a`** | hub height는 세 그룹 전부 **117 m**. 주 경로는 **LDAPS**다 — GFS 지면이 `415.3 m` 낮아 GFS의 100 m AGL은 hub보다 `461 m`, LDAPS 지면보다도 `344 m` 아래다 |
 | Air density | **M4 arm `P1b`** | `ρ` 중앙값 `1.1166 kg/m³`, 1~99% `1.0426~1.2229`(폭 16.1%). 단독으로는 값이 거의 없고 `ρ·v³`의 **곱**이 값을 한다 |
 | Wind power density | **M4 arm `P1b`** | `v³` 단독은 단조 변환이라 트리에 **정확히 0**을 더한다 |
 | Terrain proxy | **제외** | `surface_0_h`가 16격자 각각에서 **유일값 1개**(시간 불변)라 집계·pooling 후 상수다. 그룹 간 차이는 `pooled_group_id`가 이미 담는다 |
