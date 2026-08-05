@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM 제출물 생성 로그 (M8 블록 3)</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  pre { background:#0b0d11; border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; font-size:.85rem; }
+  .num { font-variant-numeric:tabular-nums; }
+  .ok { color:var(--done); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>제출물 생성 — 확정 판정이 CSV가 됐다</h1>
+  <div class="sub">2026-08-05 KST · M8 블록 3 · 브랜치 <code>feature/mygithub05253-m8-submission-artifacts</code> · 설계서 04 · 06 v1.8</div>
+
+  <div class="panel">
+    <h2>무엇을 만들었나</h2>
+    <p>블록 1·2가 배관을 열었고, 여기서 그 배관으로 <strong>실제 제출물 두 장</strong>을 뽑았다.
+    학습 창은 라벨 전 구간 <code>2022-01-01 01:00 ~ 2025-01-01 00:00</code>(26,304행)이며
+    블록 2 게이트가 쓴 <code>W_2022_2023</code>보다 1년 길다.</p>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>슬롯</th><th>모델</th><th>보정</th><th>local F0</th><th>제출 CSV</th><th>sha256</th></tr></thead>
+      <tbody>
+        <tr><td><code>S3</code></td><td><code>lgbm_pooled</code></td><td><code>bias_metric</code> <span class="num">b=+0.060</span></td><td class="num">0.629675</td><td><code>s3_lgbm_pooled_bias_metric.csv</code></td><td class="num">3f72236c…</td></tr>
+        <tr><td><code>S4</code></td><td><code>lgbm_pooled</code></td><td>없음</td><td class="num">0.605139</td><td><code>s4_lgbm_pooled_none.csv</code></td><td class="num">239ec67f…</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <div class="decision">
+      <p style="margin:0"><strong>두 장의 차이는 보정 하나다.</strong> 전처리·데이터·피처 스키마·
+      데이터 매니페스트·커밋·시드·target별 학습 행이 <strong>해시 수준에서 전부 같다.</strong>
+      다른 것은 <code>model_sha256</code>(pickle에 보정 기록이 들어 있다)와
+      <code>config_sha256</code>(<code>experiment_id</code>가 다르다)뿐이다 — 그래야 둘의 Public 차를
+      보정의 효과로 읽을 수 있고, 그것이 설계서 06 5.4절이 말한 <strong>단일 가설 검정</strong>이다.</p>
+    </div>
+
+    <h2>검증 — 세 겹으로 쟀다</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>층</th><th>무엇을</th><th>결과</th></tr></thead>
+      <tbody>
+        <tr><td>제출물 대조 스크립트</td><td>형식 · 두 CSV의 관계 · registry 정합성 · OOF 계약 · 분포</td><td class="ok">31/31 통과</td></tr>
+        <tr><td>노트북 18 검수</td><td>계보 게이트 · 형식 · <code>S3 = S4 + b</code> · 결측 · 그림 3장</td><td class="ok">19/19 통과</td></tr>
+        <tr><td>다각도 감사 (15 에이전트)</td><td>누수 · 형식 · 계보 · 보정 정당성 · 분포를 각각 감사하고 발견마다 독립 회의론자가 반박</td><td>발견 19건 → <strong>살아남음 3건</strong></td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <p><strong>핵심 등식이 성립한다.</strong> <code>S3 = clip(S4/용량 + 0.060, 0, 1) × 용량</code>의
+    최대 절대 편차가 <span class="num">1.09e-11</span> kWh이고, metadata에서 되세운 보정으로 다시
+    계산하면 <span class="num">4.44e-16</span>이다. 즉 제출 CSV는 <strong>기록된 그 보정</strong>을
+    적용한 결과다. 26,280칸이 전부 <span class="num">+0.060</span>만큼 옮겨졌고, 덜 옮겨진 것은
+    설비용량 상한에 부딪힌 <span class="num">25</span>칸뿐이다.</p>
+
+    <h2>감사가 잡은 것 — 블록 2 문서의 창 라벨이 틀렸다</h2>
+    <div class="bad">
+      <p style="margin:0"><strong><code>W_2022_2023</code>은 "전체 학습 창"이 아니다.</strong>
+      <code>folds.py</code>가 정의한 <strong>F0 fold의 학습 창(2년)</strong>이다. 블록 2가 그 창을 쓴 것은
+      게이트가 F0 = 0.629675를 재현해야 했기 때문이라 옳았지만, 설계서 04·06과 롤업이 그것을
+      <strong>"전체 학습 창"이라고 적어</strong> 제출 모델의 창(3년)과 하나로 붙여 놓았다. 바로잡았다.</p>
+    </div>
+
+    <p>이 오류가 가린 사실이 있다 — <strong>제출 모델의 창에서는 잘림이 돌아온다.</strong></p>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>창</th><th>무엇인가</th><th>좁은 <code>±0.060</code> (적용)</th><th>잘림</th><th>확장 <code>±0.120</code> (기록만)</th><th>OOF Δ 차</th></tr></thead>
+      <tbody>
+        <tr><td><code>W_2022_2023</code> (2년)</td><td>블록 2 <strong>게이트</strong> 창</td><td class="num">+0.056</td><td><strong>아니오</strong></td><td class="num">+0.082</td><td class="num">+0.000882</td></tr>
+        <tr><td><code>2022-01-01 ~ 2025-01-01</code> (3년)</td><td>블록 3 <strong>제출 모델</strong> 창</td><td class="num">+0.060</td><td><strong>예</strong></td><td class="num">+0.068</td><td class="num">+0.001011</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <p><strong>두 창이 반대 방향에서 같은 결론을 낸다.</strong> 2년 창은 "잘리지 않았는데 밖에 더
+    좋은 점이 있다"(목적함수가 단봉이 아니다)로, 3년 창은 노트북 16이 경고한 <strong>고전적인
+    잘림</strong>으로. 제출에 적용한 <code>+0.060</code>은 데이터가 고른 값이 아니라
+    <strong>그리드가 고른 값</strong>이며, 이 사실이 metadata·ledger·노트북 18에 함께 적혀 있다.</p>
+
+    <p>그럼에도 <strong>적용은 좁은 쪽 그대로다.</strong> 확장 이득 <span class="num">+0.001011</span>은
+    fit한 그 데이터에서의 값이고, 결과를 보고 그리드를 넓혀 제출에 쓰는 것은 사전 등록을
+    무의미하게 만든다. <strong>Public 결과로 그리드 폭을 정하는 것은 더 나쁘다</strong> — 리더보드로
+    하이퍼파라미터를 고르는 것이고 설계서 06 5.4절이 경계하는 바로 그 행동이다.</p>
+
+    <h2>감사가 잡은 것 — "피처의 4분의 1이 중앙값"은 틀린 읽기였다</h2>
+    <p>설계서 06 3.1절이 2026-07-27부터 이렇게 맺고 있었다 —
+    <em>"2025년 제출용 피처의 4분의 1은 관측이 아니라 2022~2024년 중앙값이다."</em>
+    S2 ledger의 예상 리스크 칸에도 같은 문장이 실려 있었다. <strong>추론 행렬을 직접 만들어
+    재니 크기가 달랐다.</strong></p>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th></th><th>학습 (2022~2024)</th><th>평가 (2025)</th></tr></thead>
+      <tbody>
+        <tr><td>NaN을 가진 컬럼</td><td class="num">0</td><td class="num">133 / 550 (24%)</td></tr>
+        <tr><td>전부 NaN인 컬럼</td><td class="num">0</td><td class="num">0</td></tr>
+        <tr><td>NaN 셀</td><td class="num">0</td><td class="num">329 / 4,818,000 (0.0068%)</td></tr>
+        <tr><td>NaN이 있는 예보 시각</td><td class="num">0</td><td class="num">3 / 8,760</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <p>"133개 컬럼에 NaN이 있다"와 "피처의 4분의 1이 중앙값이다"는 <strong>다른 주장</strong>이다.
+    앞은 맞고 뒤는 틀렸다 — 컬럼 하나에 NaN이 한 칸만 있어도 앞의 수에 들어간다. 원인은 LDAPS
+    원자료에서 세 시각의 일부 컬럼이 전 격자에서 비어 있는 것이고(2025-04-08 17시 · 06-18 18시 ·
+    07-18 06시), 제출 CSV 26,280칸 중 <strong>9칸</strong>이 영향을 받는다.</p>
+
+    <div class="warn">
+      <p style="margin:0"><strong>리스크 자체는 남는다.</strong> 학습 구간에는 같은 시각이 0개라
+      median 대치 경로가 local fold에서 한 번도 밟히지 않았고, 그 점에서 여전히 "local에 없는
+      조건"이다. 등급만 낮춰 ledger에 다시 적었다. 가드레일이 지키려는 것은
+      <strong>숨기지 않는 것</strong>이지 크게 적는 것이 아니다.</p>
+    </div>
+
+    <h2>감사가 반박한 것</h2>
+    <p>발견 19건 중 16건이 반박되거나 미검증으로 남았다. 반박된 것 중 기록할 만한 셋.</p>
+    <ul>
+      <li><strong>"보정 OOF 표본에 학습 라벨 0행인 Group 3이 섞여 있다"</strong> — 회의론자가 3블록 OOF를
+        다시 돌려 sidecar와 <strong>비트 단위로 일치</strong>하는 값을 얻었다. 블록 1의 학습 창에 G3 라벨이
+        없는 것은 맞지만 그 OOF 구간(2022-10~2023-07)에는 2023년 G3 라벨이 있고, pooled 모델이
+        group id만 바꿔 예측하는 것이 설계된 동작이다</li>
+      <li><strong>"설계서 04 7.2절의 그룹 조건이 보정에 대해 측정된 적 없다"</strong> — 회의론자가 그 검사를
+        실제로 돌렸고 <strong>통과</strong>했다</li>
+      <li><strong>"S3·S4 계보가 커밋된 파일 어디에도 없다"</strong> — 노트북 18이 이미 커밋돼 있었다</li>
+    </ul>
+
+    <h2>남은 것 — 사람이 해야 하는 일</h2>
+    <div class="warn">
+      <p style="margin:0"><strong>제출 버튼은 사람이 누른다.</strong> 에이전트는 검증 통과 CSV와
+      ledger 행까지만 준비했다. ledger의 <code>최종 채점 선택</code>은 <strong>둘 다 False</strong>다 —
+      아직 제출하지 않았으므로 사실이 아니기 때문이고, "제출 뒤 S3를 고른다"는 사전 등록은
+      <code>목적</code> 칸과 노트북 18 Decision Box 34에 적혀 있다.</p>
+    </div>
+    <ol>
+      <li><code>outputs/submissions/</code>의 두 CSV를 제출한다</li>
+      <li>Public 점수를 회수해 ledger의 <code>public_*</code>·<code>dacon_submission_id</code>·
+        <code>제출 시각 KST</code>를 채운다</li>
+      <li><strong>최종 채점 파일을 명시적으로 고른다.</strong> 사전 등록은 <code>S3</code>이며,
+        <code>S4</code>가 Public에서 높아도 <strong>차이가 음수이면서 0.0032를 넘을 때만</strong>
+        선택을 옮긴다(단일 제출 Public 표준편차가 0.0032, 로컬 Δ는 그 7.7배)</li>
+    </ol>
+
+    <h2>알려진 채무 (이번에 고치지 않았다)</h2>
+    <ul>
+      <li><strong>metadata의 <code>environment</code> 블록에 lightgbm 버전이 없다.</strong> python·numpy·
+        pandas·scikit-learn은 있는데 <strong>정작 트리를 만든 라이브러리만</strong> 빠졌다. 고치려면
+        schema를 올리고 제출물을 다시 뽑아야 해서 이번 블록에서 하지 않았다 — 방금 검증을 마친
+        artifact를 다시 만드는 비용이 이득보다 크다. <strong>이번 실행의 lightgbm 4.7.0은 노트북 18의
+        커밋된 출력에 남아 있다.</strong> 다음 작업의 안건으로 등록한다</li>
+      <li><strong><code>requirements-ci.txt</code>가 실제 실행 환경과 다르다</strong> — pandas 2.2.2 vs 3.0.3,
+        scikit-learn 1.5.1 vs 1.9.0, python 3.11 vs 3.12.13. numpy·lightgbm은 일치한다.
+        dependabot PR을 대회 종료까지 보류한 결과이며 이미 알려진 상태다</li>
+      <li><strong>registry에 보정 컬럼이 없다.</strong> <code>run_registry.csv</code>만 봐서는 어느 행이
+        보정본인지 알 수 없고 sidecar를 열어야 한다. 컬럼 schema는 계약이라 늘리는 데 비용이 있어
+        이번에는 두었다</li>
+    </ul>
+
+    <h2>검증</h2>
+    <ul>
+      <li>제출물 대조 <strong>31/31</strong> · 노트북 18 <strong>19/19</strong> · 다각도 감사 15 에이전트</li>
+      <li><code>python -m pytest -q</code> → <strong>375 passed</strong></li>
+      <li><code>python scripts/check_notebook_integrity.py</code> → <strong>19개 통과, 실행 대기 0개</strong>
+        (노트북 18 추가)</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
