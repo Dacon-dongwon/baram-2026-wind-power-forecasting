@@ -263,7 +263,8 @@ scoreboard는 아래 지표를 모두 기록한다.
 | M5 | fold OOF 기반 ensemble | 그룹·계절 안정성 확보 | 미착수 — M8 뒤로 미룸 |
 | M6 | metric-aware calibration | FICR 구간과 capacity normalized error 보정 | **완료 — `bias_metric` 채택** |
 | M7 | 채점 대상 정렬 학습 | 평가 행 필터가 만든 체계적 과소예측을 원인 쪽에서 교정 | **완료 — 전환하지 않음** |
-| M8 | 제출 배관 | 채택된 `lgbm_pooled` + `bias_metric`을 train/inference CLI에 태운다 | **블록 1·2·3 완료 — S3·S4 제출물 준비, 제출은 사람이** |
+| M8 | 제출 배관 | 채택된 `lgbm_pooled` + `bias_metric`을 train/inference CLI에 태운다 | **완료 — S3·S4 제출·회수까지 끝. 최종 채점은 S3** |
+| M9 | 보정 그리드 확장 재판정 | `APPLIED_BIAS_GRID`를 `narrow`(±0.060) → `wide`(±0.120)로 옮길지 아홉 fold로 판정 | **설계 완료 — [설계서 07](07-calibration-grid-rejudgment.md)** · 노트북 19 미작성 |
 
 **M2·M3 결과 (2026-07-27, 노트북 15).** 후보 6종을 사전 등록해 아홉 fold에서 채점한
 결과, 그룹별 GBM(M2)과 pooled GBM(M3)의 **점수 차이는 문턱의 0.23배로 확정할 수 없었다.**
