@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM M9 판정 — 보정 그리드 확장 재판정 결과</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  .num { font-variant-numeric:tabular-nums; }
+  .ok { color:var(--done); }
+  .no { color:var(--bad); }
+  .chart { background:#0b0d11; border:1px solid var(--border); border-radius:8px; margin:14px 0 6px; }
+  .cap { color:var(--muted); font-size:.85rem; margin:0 0 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>M9 판정 — 넓힌 구간은 표본 밖에서 부호를 바꿔 돌아왔다</h1>
+  <div class="sub">2026-08-05 KST · M9 판정 · 브랜치 <code>docs/dev-dongwon05253-m9-grid-rejudgment-verdict</code> · 노트북 19 로컬 실행 완료(24회 · 374초 · 22코어) · 마감까지 <strong>8일 12시간</strong></div>
+
+  <div class="panel">
+    <h2>무엇을 정했나</h2>
+    <p><code>calibration.APPLIED_BIAS_GRID</code>를 <code>narrow</code>(±0.060)에서 <code>wide</code>(±0.120)로
+    옮길 것인가 — <strong>옮기지 않는다.</strong> 채택 조건 A~E는
+    <a href="../../../docs/design/07-calibration-grid-rejudgment.md">설계서 07</a> 4절에
+    <strong>결과 이전에</strong> 등록됐고, 이번 작업은 그것을 기계적으로 판정했을 뿐이다.
+    <strong>조건은 결과를 보고 한 글자도 고치지 않았다.</strong></p>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>조건</th><th>판정</th><th>실측</th></tr></thead>
+      <tbody>
+        <tr><td><strong>A</strong> 재현 게이트</td><td class="ok"><strong>통과</strong></td><td>아홉 fold의 <code>none</code>·<code>narrow</code>·Δ가 노트북 16과 <strong>6자리 절대차 <span class="num">0.0</span></strong>. Δ 평균 <span class="num">+0.024522</span> · 최소 <span class="num">+0.017312</span> · F0 <span class="num">+0.024536</span></td></tr>
+        <tr><td><strong>B</strong> 부호</td><td class="no"><strong>실패</strong></td><td><code>Δ(total)</code> 양수 <strong>4/9</strong>(F1·F3·F5·F7) · 창 단위 <strong>2/6</strong>. <code>b</code>가 그대로인 창이 없어 Δ = 0인 fold도 없다</td></tr>
+        <tr><td><strong>C</strong> 크기</td><td class="no"><strong>실패</strong></td><td>Δ 평균 <strong><span class="num">−0.001493</span></strong> = 문턱 <span class="num">0.0036</span>의 <strong><span class="num">−0.41</span>배</strong>. 크기 미달이 아니라 <strong>방향이 반대</strong></td></tr>
+        <tr><td><strong>D</strong> 성분</td><td class="no"><strong>실패</strong></td><td><code>Δ(1-NMAE)</code>가 아홉 fold <strong>전부 음수</strong>(9/9). 사전 등록이 실패로 정의한 그 경우 그대로</td></tr>
+        <tr><td><strong>E</strong> 민감도</td><td class="ok"><strong>통과</strong></td><td>3블록·마지막 블록에서 B·C·D가 <strong>모두 실패로 일치</strong>. 마지막 블록이 더 나쁘다(Δ 평균 <span class="num">−0.005635</span> · 양수 1/9)</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <div class="decision">
+      <strong>조건 A가 통과한 것이 나머지를 읽을 수 있게 만든 전제다.</strong>
+      노트북 16은 <strong>Colab 2코어</strong>, 노트북 19는 <strong>로컬 22코어</strong>인데 아홉 fold가
+      6자리까지 한 자리도 다르지 않았다. LightGBM에 <code>deterministic=True</code>가 없어도 이 조합에서는
+      스레드 수가 트리를 바꾸지 않았다는 뜻이며, <strong>바뀐 것은 그리드뿐</strong>이다.
+      A가 깨졌다면 24회를 다 돌리고도 판정을 읽지 못했다.
+    </div>
+
+    <h2>주판정 — fold에서 남은 것</h2>
+
+    <svg class="chart" viewBox="0 0 900 300" width="100%" role="img"
+         aria-label="아홉 fold의 wide 마이너스 narrow total 델타 막대그래프. 양수 4개 음수 5개이며 어느 막대도 순위 문턱 0.0036에 닿지 않는다">
+      <line x1="60" y1="36.3" x2="880" y2="36.3" stroke="#d29922" stroke-width="1.4" stroke-dasharray="6 4"/>
+      <text x="866" y="30" text-anchor="end" font-size="11" fill="#d29922">순위 문턱 +0.0036 — 어느 fold도 닿지 않는다</text>
+      <line x1="60" y1="92.9" x2="880" y2="92.9" stroke="#8b93a7" stroke-width="1.2"/>
+      <text x="52" y="96" text-anchor="end" font-size="11" fill="#8b93a7">0</text>
+      <text x="52" y="40" text-anchor="end" font-size="11" fill="#8b93a7">+0.004</text>
+      <text x="52" y="254" text-anchor="end" font-size="11" fill="#8b93a7">−0.010</text>
+
+      <rect x="92" y="92.9" width="44" height="10.7" fill="#f85149"/>
+      <text x="114" y="118" text-anchor="middle" font-size="11" fill="#8b93a7">F0</text>
+      <rect x="181" y="49.5" width="44" height="43.4" fill="#3fb950"/>
+      <text x="203" y="107" text-anchor="middle" font-size="11" fill="#8b93a7">F1</text>
+      <rect x="270" y="92.9" width="44" height="143.8" fill="#f85149"/>
+      <text x="292" y="252" text-anchor="middle" font-size="11" fill="#8b93a7">F2</text>
+      <rect x="359" y="90.9" width="44" height="2" fill="#3fb950"/>
+      <text x="381" y="107" text-anchor="middle" font-size="11" fill="#8b93a7">F3</text>
+      <rect x="448" y="92.9" width="44" height="26" fill="#f85149"/>
+      <text x="470" y="134" text-anchor="middle" font-size="11" fill="#8b93a7">F4</text>
+      <rect x="537" y="90.9" width="44" height="2" fill="#3fb950"/>
+      <text x="559" y="107" text-anchor="middle" font-size="11" fill="#8b93a7">F5</text>
+      <rect x="626" y="92.9" width="44" height="106.3" fill="#f85149"/>
+      <text x="648" y="214" text-anchor="middle" font-size="11" fill="#8b93a7">F6</text>
+      <rect x="715" y="57.8" width="44" height="35.1" fill="#3fb950"/>
+      <text x="737" y="107" text-anchor="middle" font-size="11" fill="#8b93a7">F7</text>
+      <rect x="804" y="92.9" width="44" height="4.4" fill="#f85149"/>
+      <text x="826" y="112" text-anchor="middle" font-size="11" fill="#8b93a7">F8</text>
+
+      <text x="60" y="282" font-size="11.5" fill="#e6e9ef">Δ total (wide − narrow) · 평균 −0.001493 · 양수 4/9 · 창 단위 2/6</text>
+    </svg>
+    <p class="cap">그림 1. 문턱선(노란 점선)에 닿는 막대가 하나도 없다. <strong>부호가 흔들리면 크기는 보지 않는다</strong>(설계서 06 5.4절 셋째 칸)는 규칙이 걸리기 전에 이미 평균이 음수다.</p>
+
+    <h2>예상은 맞았고 근거는 틀렸다</h2>
+    <p>설계서 07 4절은 <code>narrow</code> 유지를 예상했고 그대로 됐다. 그런데 근거로 적은
+    <em>"fit 데이터에서의 간격이 문턱의 0.25~0.28배"</em>는 <strong>여섯 창 중 셋에만 맞았다.</strong>
+    그때 본 것은 M8이 이미 기록해 둔 두 창뿐이었고, 나머지를 실제로 재니 여섯 창 평균이
+    <span class="num">+0.003895</span>로 <strong>문턱의 1.08배</strong>다.</p>
+
+    <svg class="chart" viewBox="0 0 900 300" width="100%" role="img"
+         aria-label="창 여섯의 fit 간격과 그 창을 쓰는 fold의 델타 평균 비교. fit 간격이 가장 큰 W_2024가 fold에서 가장 크게 잃었다">
+      <line x1="60" y1="162" x2="880" y2="162" stroke="#8b93a7" stroke-width="1.2"/>
+      <text x="52" y="166" text-anchor="end" font-size="11" fill="#8b93a7">0</text>
+      <text x="52" y="34" text-anchor="end" font-size="11" fill="#8b93a7">+0.012</text>
+      <text x="52" y="254" text-anchor="end" font-size="11" fill="#8b93a7">−0.008</text>
+
+      <rect x="89" y="152.3" width="46" height="9.7" fill="#58a6ff"/>
+      <rect x="139" y="162" width="46" height="25.9" fill="#f85149"/>
+      <text x="137" y="272" text-anchor="middle" font-size="10.5" fill="#8b93a7">W_2022_2023</text>
+      <rect x="222" y="158.8" width="46" height="3.2" fill="#58a6ff"/>
+      <rect x="272" y="162" width="46" height="1.4" fill="#f85149"/>
+      <text x="270" y="272" text-anchor="middle" font-size="10.5" fill="#8b93a7">W_2023</text>
+      <rect x="355" y="150.3" width="46" height="11.7" fill="#58a6ff"/>
+      <rect x="405" y="162" width="46" height="18.3" fill="#f85149"/>
+      <text x="403" y="272" text-anchor="middle" font-size="10.5" fill="#8b93a7">W_2023_2024H1</text>
+      <rect x="489" y="118.9" width="46" height="43.1" fill="#58a6ff"/>
+      <rect x="539" y="161.1" width="46" height="0.9" fill="#3fb950"/>
+      <text x="537" y="272" text-anchor="middle" font-size="10.5" fill="#8b93a7">W_2022_2023H1</text>
+      <rect x="622" y="43" width="46" height="119" fill="#58a6ff"/>
+      <rect x="672" y="162" width="46" height="74.5" fill="#f85149"/>
+      <text x="670" y="272" text-anchor="middle" font-size="10.5" fill="#8b93a7">W_2024</text>
+      <rect x="755" y="91.5" width="46" height="70.5" fill="#58a6ff"/>
+      <rect x="805" y="137.4" width="46" height="24.6" fill="#3fb950"/>
+      <text x="803" y="272" text-anchor="middle" font-size="10.5" fill="#8b93a7">W_2022</text>
+
+      <rect x="620" y="20" width="12" height="12" fill="#58a6ff"/>
+      <text x="638" y="30" font-size="11" fill="#8b93a7">fit 간격 (표본 안)</text>
+      <rect x="762" y="20" width="12" height="12" fill="#f85149"/>
+      <text x="780" y="30" font-size="11" fill="#8b93a7">fold Δ 평균 (표본 밖)</text>
+    </svg>
+    <p class="cap">그림 2. <strong>fit에서 가장 크게 당긴 <code>W_2024</code>(<span class="num">+0.010815</span>)가 fold에서 가장 크게 잃었다</strong>(F6 <span class="num">−0.006769</span>). 표본 밖에서 남은 비율은 <span class="num">−0.38</span>배 — 남지 않은 정도가 아니라 <strong>부호를 바꿔 돌아왔다</strong>.</p>
+
+    <div class="warn">
+      <strong>예상이 맞았다는 사실로 이 차이를 덮지 않는다.</strong>
+      등록한 근거는 <em>"fit에서도 작으니 표본 밖에서는 더 작을 것"</em>이었는데, 실측이 보인 기전은
+      <strong>fit에서 크게 당긴 창일수록 fold에서 더 크게 잃는다</strong>는 것이다. 근거와 기전이 다르면
+      <strong>다음 번에 같은 근거를 쓰면 틀린다.</strong> 옳은 문장은 "간격이 작다"가 아니라
+      <strong>"간격은 fit 데이터에서 잰 것이고, 톱니 목적함수에서 그것은 표본 밖 이득의 상한도 하한도 아니다"</strong>이다.
+    </div>
+
+    <h2>왜 그런가 — 진단 셋이 같은 말을 한다</h2>
+    <p>판정에 넣지 않은 진단(설계서 07 5절)이 실패의 기전을 설명한다. <strong>진단은 게이트가 아니다</strong> —
+    산포가 크다고 <code>wide</code>를 떨어뜨린 것이 아니라, 조건이 떨어뜨린 것을 진단이 설명한다.</p>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>진단</th><th>실측</th><th>무엇을 뜻하나</th></tr></thead>
+      <tbody>
+        <tr><td>목적함수 모양</td><td>확장 구간의 국소 최대 <strong>11~18개 · 6/6 창</strong>(좁은 구간 안에서도 5/6)</td><td><strong>계단 목적함수의 구조적 성질</strong>이지 게이트 창의 특이성이 아니다 → <code>clipped = false</code>를 그리드 충분성의 근거로 쓰면 안 된다</td></tr>
+        <tr><td>선택 안정성 (2,000 draw)</td><td><code>b</code> 선택 SD가 <strong>6/6 창에서 wide가 큼</strong>(1.91~22.81배) · wide는 좁은 구간 <strong>밖</strong>을 85.2~100% 고름</td><td>넓힌 구간은 더 나은 점만이 아니라 <strong>더 많은 잡음 봉우리</strong>를 함께 준다</td></tr>
+        <tr><td>단가 밴드 이동</td><td>이동 <strong>+9,087행</strong>인데 순증은 <strong>−1,723행</strong>(이동 대비 순증 6.9% → <strong>1.3%</strong>)</td><td>더 많이 옮기고 덜 벌었다 — <strong>신호와 잡음을 함께 밀었다</strong></td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <h2>조건 D가 실제로 판정을 갈랐다</h2>
+    <p>설계서 06 5.3절 판정 ④가 Public에서 본 것 — <strong>보정이 1-NMAE를 팔아 FICR을 산다</strong> —
+    이 로컬 fold에서 그대로 재현됐다. 그 관찰은 <strong>결정이 아니라 측정 항목</strong>을 바꿨고,
+    늘어난 항목이 값을 했다.</p>
+    <div class="scroll">
+    <table>
+      <thead><tr><th></th><th>Δ(1-NMAE)</th><th>Δ(FICR)</th><th>Δ(total)</th></tr></thead>
+      <tbody>
+        <tr><td>아홉 fold 평균</td><td class="no"><strong><span class="num">−0.003823</span></strong></td><td><span class="num">+0.000838</span></td><td><span class="num">−0.001493</span></td></tr>
+        <tr><td>부호</td><td class="no"><strong>9/9 음수</strong></td><td>5/9 양수</td><td>4/9 양수</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p><code>total</code> 하나만 봤다면 <em>"평균은 음수지만 4/9는 양수"</em>라는 애매한 그림이 남았을 것이다.
+    <strong>성분을 가르면 애매하지 않다</strong> — <code>b</code>를 키우는 거래에서 <strong>파는 쪽은 예외 없이 팔렸고</strong>
+    사는 쪽만 창에 따라 들쭉날쭉했다. 항등식 <code>0.5·Δ(1-NMAE) + 0.5·Δ(FICR) = Δ(total)</code>은
+    최대 오차 <span class="num">8.33e-17</span>로 확인했다.</p>
+
+    <h2>가격표 — 판정과 별개로 남긴다</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th></th><th><code>none</code></th><th><code>narrow</code> (적용)</th><th><code>wide</code> (기각)</th></tr></thead>
+      <tbody>
+        <tr><td>비채점 행 NMAE 증가율</td><td>—</td><td><span class="num">+98.6%</span></td><td class="no"><strong><span class="num">+142.7%</span></strong></td></tr>
+        <tr><td>전 행 반사실 <code>total</code></td><td><span class="num">0.619599</span></td><td><span class="num">0.627352</span></td><td><span class="num">0.619126</span></td></tr>
+        <tr><td>무풍 시각 제출값 (G1·G2)</td><td>0 kWh</td><td><span class="num">1,270.8</span> kWh</td><td class="no"><strong><span class="num">1,810.8</span> kWh</strong></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p><strong>채택했더라도 이 표를 함께 적어야 했다.</strong> M7이 정렬(<code>A</code>)에 대해
+    <span class="num">+192.3%</span> · <span class="num">−0.023529</span>를 기록한 것과 같은 형식이며,
+    대회 점수가 벌하지 않는 손실을 실무 반입 전에 눈에 보이게 하는 것이 목적이다.
+    덧붙여 <strong>풍력 정산 계단은 2026-06-01부터 <code>4%/6%</code></strong>라 <code>b</code>를 그대로 실무에
+    옮기면 안 된다(설계서 06 6.1절). 다만 그것은 이 판정의 <strong>근거가 아니라 결과</strong>다 — 판정은
+    조건표가 냈다.</p>
+
+    <div class="bad">
+      <strong>제출하지 않는다.</strong> 조건을 통과하지 못했으므로 이번 사이클에 S5를 만들지 않는다
+      (설계서 07 8절 사전 등록). <strong>잴 가설이 없는 제출은 슬롯만 태운다</strong> — 하루 5회를 다 쓰지
+      않는 것이 규율이다. 제출은 4회에서 그대로다.
+    </div>
+
+    <h2>그림의 흠 — 기록해 둔다</h2>
+    <p>노트북 19의 PNG 세 장을 열어 확인했다. 그림 2(목적함수 곡선 6패널)는 겹침이 없다.
+    <strong>그림 1과 그림 3의 좌상단 범례가 막대 위쪽을 일부 가린다</strong>(그림 1은 F1, 그림 3은
+    <code>W_2022_2023</code>의 wide SD 막대). 값은 표에 전부 있어 판정에는 영향이 없고,
+    <strong>학습 24회를 다시 돌려 고치지 않았다</strong> — 재현 게이트를 통과한 출력을 범례 위치 때문에
+    바꾸는 것이 이 시점에 더 비싸다. 그림 2에는 다른 한계가 있다: y축이 <code>0.46~0.62</code>로 넓어
+    <strong>톱니가 눈으로는 매끈해 보이고</strong> 국소 최대 11~18개는 표로만 읽힌다. 판정에는 개수만 쓴다.</p>
+
+    <h2>산출물</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>파일</th><th>내용</th></tr></thead>
+      <tbody>
+        <tr><td><code>notebooks/19_calibration_grid_rejudgment.ipynb</code></td><td>Decision Box ㉚의 <strong>실행 결과 문단</strong>을 실측으로 채움(셀 하나 · 조건표는 손대지 않음)</td></tr>
+        <tr><td><code>docs/design/07-calibration-grid-rejudgment.md</code></td><td><strong>12절 판정 결과</strong> 신설 · 0절 요약에 결과 행 · 11절 결정 로그 8~10번</td></tr>
+        <tr><td><code>docs/design/04-final-solution-blueprint.md</code></td><td>7.1절 <strong>M9 행 완료</strong> · M8 블록 3 뒤에 M9 결과 문단</td></tr>
+        <tr><td><code>docs/design/06-preprocessing-guardrails.md</code></td><td><strong>v1.11</strong> — 5.4절 판정표에 <code>wide</code> vs <code>narrow</code> 행 · 재판정 종결 · 5.3절 판정 ④ 후속</td></tr>
+        <tr><td>필수 검증</td><td><code>pytest</code> <span class="ok">388 passed</span> · <code>check_notebook_integrity.py</code> <span class="ok">종료 코드 0 · 실행 대기 0개</span></td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <h2>다음</h2>
+    <ul>
+      <li><strong>보정 방향은 닫았다.</strong> M6→M7→M8→M9로 이어진 계열이 끝났고 <strong>그리드를 다시 만지지 않는다</strong>
+        (설계서 07 10절이 결과와 무관하게 미리 정한 종료 조건)</li>
+      <li><code>APPLIED_BIAS_GRID = "narrow"</code> 그대로 — <code>train.py --bias-grid</code> 신설 없음 · S5 없음 ·
+        registry·ledger 행 추가 없음</li>
+      <li>남은 날은 <strong>M4(P1 물리·공간 피처)</strong>와 <strong>M5(fold OOF 앙상블)</strong>. 마감까지 실질 7일</li>
+      <li>미해결로 남은 것: <strong>환경 핀 정합</strong>(<code>requirements-ci.txt</code>의 pandas 2.2.2·scikit-learn 1.5.1이
+        노트북 실행 환경 3.0.3·1.9.0과 갈려 있다) · metadata <code>environment</code>에 lightgbm 버전 누락</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
