@@ -54,6 +54,24 @@ python scripts/check_notebook_integrity.py
 - 외부 GitHub Action과 중앙 reusable workflow는 전체 commit SHA로 고정합니다.
 - 워크플로 기본 권한은 `contents: read`이며 secret을 CI에 전달하지 않습니다.
 
+## 실행 환경
+
+기본은 **로컬 22코어**입니다. 전역 규약(`~/.claude/CLAUDE.md` 8절)의 라우팅 판정표를
+따르되, 이 저장소에는 아래 예외가 더 붙습니다.
+
+- **이 저장소의 작업은 현재 전부 로컬입니다.** M9까지의 학습은 LightGBM과 sklearn
+  RandomForest이고 둘 다 CPU 경로입니다. Colab 라우팅은 딥러닝 시계열 모델을 도입하는
+  시점부터 발동합니다.
+- **원자료 325MB는 드라이브·Colab에 올리지 않습니다.** 위 「데이터·보안」의 보관 조항이
+  그대로 적용됩니다. Colab에 내보낼 수 있는 것은 `data/interim/colab/`에 생성한 파생
+  피처 parquet뿐이며, `scripts/export_features_for_colab.py`가 이를 만듭니다.
+- **환경 핀이 갈려 있습니다.** `requirements-ci.txt`는 `pandas 2.2.2`·`scikit-learn 1.5.1`
+  이지만 노트북 16·17·19가 실제로 돈 환경은 `pandas 3.0.3`·`scikit-learn 1.9.0`입니다.
+  재현 게이트는 후자를 기준으로 걸려 있으므로, 다른 환경에서 노트북을 실행하면 게이트가
+  **예외 없이 조용히** 깨집니다. Colab 실행 시 핀 재설치와 런타임 재시작이 선행돼야 합니다.
+- 노트북의 환경 부트스트랩은 `scripts/hybrid_runtime.py`를 씁니다. 실행 전 노트북을
+  머지해야 하면 `notebooks/pending_execution.txt`에 사유와 함께 등록합니다.
+
 ## 문서·대시보드
 
 - 대화, 문서, 주석, 커밋과 PR은 한국어로 작성합니다.

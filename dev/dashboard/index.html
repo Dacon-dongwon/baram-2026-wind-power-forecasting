@@ -95,6 +95,11 @@
 
   <h2>작업 로그</h2>
   <div class="cards">
+    <a class="card" href="log/2026-08-05-baram-hybrid-colab-runtime.html">
+      <div class="date">2026-08-05 (KST) · 실행 환경 규약 · 전역 CLAUDE.md 8절 신설 · AGENTS.md</div>
+      <div class="title">하이브리드 실행 규약 — 코드는 로컬, 연산만 조건부로 Colab</div>
+      <div class="summary">사용자가 Colab Pro를 구독 중인데 <strong>드라이브에 데이터를 올리는 방식이 용량·보안 양쪽으로 불편해</strong> 쓰지 못하고 있었다. 앞으로 딥러닝·파인튜닝이 생길 때 구독을 실제로 쓰도록 규약을 세웠다. 탐색에서 <strong>요청을 그대로 옮길 수 없게 만드는 제약 둘</strong>이 드러났고 설계는 이 둘을 우회하는 형태가 됐다 — ① <strong>Colab VM은 로컬 디스크를 못 본다</strong>("드라이브를 안 쓴다"만으로는 성립하지 않는다) → <strong>파생 피처만 반출</strong>로 해소. ② <strong>colab-mcp의 셀 편집은 이미 한 번 깨졌다</strong>(2026-07-27, 8셀이 두 번 다 빈 노트북으로 되돌아갔다) → <strong>노트북 편집기가 아니라 stateless 실행기</strong>로만 쓴다. 실측: <code>official_mean</code> 원자료 <strong>325.0MB → 반출 14.3MB, 22.7배 축소</strong>(train 26,304×79 · test 8,760×76). 조립 뒤 <strong>컬럼 화이트리스트 검사</strong>가 격자 원본 누출을 막는다. 라우팅의 <strong>기본값은 로컬 22코어</strong>다 — <strong>LightGBM 배포판은 GPU 빌드가 아니라</strong> 코어 수만 좌우하므로 Colab에 올리면 오히려 느려진다(노트북 15가 로컬 33분인데 Colab에서 33분 돌고도 절반을 못 갔다). 함께 <strong>환경 핀이 갈려 있다는 함정</strong>을 기록했다 — <code>requirements-ci.txt</code>는 pandas 2.2.2·sklearn 1.5.1인데 노트북 16·17·19 실측은 <strong>3.0.3·1.9.0</strong>이고 재현 게이트는 후자 기준이라 다른 환경에서는 <strong>예외 없이 조용히</strong> 깨진다. 선행으로 노트북 19의 로컬 실행 완료를 반영해 <code>pending_execution.txt</code> 등록을 해제했다(등록부의 양방향 계약이 <strong>종료 코드 1로 잡고 있었다</strong>). <code>pytest</code> <strong>375 → 388 passed</strong> · 무결성 검사 종료 코드 0 · 실행 대기 0개</div>
+    </a>
     <a class="card" href="log/2026-08-05-baram-grid-rejudgment-design.html">
       <div class="date">2026-08-05 (KST) · M9 설계 · 설계서 07 신설 · 06 v1.10 · 마감까지 8일 13시간</div>
       <div class="title">다음 사이클 설계 — 그리드를 넓히면 정말 나아지는가</div>

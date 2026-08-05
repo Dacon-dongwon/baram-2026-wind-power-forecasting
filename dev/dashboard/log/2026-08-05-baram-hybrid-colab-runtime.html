@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>하이브리드 실행 규약 — BARAM 작업 로그</title>
+<style>
+  body { margin: 0; font-family: 'Segoe UI', system-ui, sans-serif; background: #0f1115; color: #e6e9ef; line-height: 1.65; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 36px 20px 64px; }
+  a { color: #58a6ff; }
+  h1 { margin: 0 0 6px; font-size: 1.7rem; }
+  h2 { color: #58a6ff; font-size: 1.05rem; margin-top: 28px; }
+  .sub { color: #8b93a7; margin-bottom: 24px; }
+  .panel { background: #1a1d24; border: 1px solid #2a2f3a; border-radius: 12px; padding: 16px 20px; }
+  li { margin: 6px 0; }
+  code { background: #0b0d11; padding: 1px 6px; border-radius: 4px; }
+  figure { margin: 18px 0 6px; }
+  figcaption { color: #8b93a7; font-size: 0.86rem; margin-top: 6px; }
+  svg { max-width: 100%; height: auto; display: block; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 0.92rem; }
+  th, td { border: 1px solid #2a2f3a; padding: 6px 10px; text-align: left; }
+  th { background: #0b0d11; color: #8b93a7; font-weight: 600; }
+  .ok { color: #3fb950; }
+  .warn { color: #d29922; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>하이브리드 실행 규약 — 코드는 로컬, 연산만 조건부로 Colab</h1>
+  <div class="sub">2026-08-05 (KST) · <code>chore/dev-dongwon05253-hybrid-colab-runtime</code> · 전역 CLAUDE.md 8절 신설</div>
+
+  <div class="panel">
+    <h2>왜</h2>
+    <p>
+      사용자가 Colab Pro를 구독 중인데 <strong>드라이브에 데이터를 일일이 올리는 방식이
+      용량·보안 양쪽으로 불편해</strong> 쓰지 못하고 있었다. 앞으로 딥러닝·파인튜닝처럼
+      로컬로 감당이 안 되는 작업이 생길 때 구독을 실제로 쓸 수 있도록 규약을 세운다.
+    </p>
+    <p>
+      탐색에서 <strong>요청을 그대로 옮길 수 없게 만드는 제약 둘</strong>이 드러났고, 설계는
+      이 둘을 우회하는 형태가 됐다.
+    </p>
+    <ul>
+      <li><strong>Colab VM은 로컬 디스크를 못 본다.</strong> "드라이브를 안 쓴다"만으로는
+        성립하지 않는다 — 원자료 325MB가 어떤 식으로든 VM으로 가야 한다.
+        → <strong>파생 피처만 반출</strong>로 해소한다.</li>
+      <li><strong>colab-mcp의 셀 편집은 이미 한 번 깨졌다</strong>(2026-07-27). <code>add_code_cell</code>로
+        만든 8셀이 두 번 다 빈 노트북으로 되돌아갔다. 다만 런타임은 공유되어
+        <code>run_code_cell</code>은 동작한다. → <strong>노트북 편집기가 아니라 stateless
+        실행기</strong>로만 쓴다. 이 용법이 "로컬이 정본·Colab은 연산만"과 정확히 겹친다.</li>
+    </ul>
+
+    <h2>파생 피처만 반출 — 실측</h2>
+    <figure>
+      <svg viewBox="0 0 800 150" role="img" aria-label="원자료 325MB와 반출물 14.3MB의 크기 비교 막대">
+        <text x="0" y="18" fill="#8b93a7" font-size="13">원자료 <tspan fill="#e6e9ef" font-weight="600">325.0MB</tspan> — 로컬에만 둔다</text>
+        <rect x="0" y="26" width="760" height="30" rx="4" fill="#d29922" opacity="0.85"/>
+        <text x="748" y="46" fill="#0f1115" font-size="12" font-weight="700" text-anchor="end">data/raw/open</text>
+
+        <text x="0" y="88" fill="#8b93a7" font-size="13">반출물 <tspan fill="#e6e9ef" font-weight="600">14.3MB</tspan> — 이것만 Colab에 올린다</text>
+        <rect x="0" y="96" width="33" height="30" rx="4" fill="#3fb950"/>
+        <text x="43" y="116" fill="#3fb950" font-size="13" font-weight="700">22.7배 축소</text>
+        <text x="150" y="116" fill="#8b93a7" font-size="12">train 26,304×79 · test 8,760×76 (parquet+zstd)</text>
+      </svg>
+      <figcaption>
+        <code>official_mean</code> 실측. 격자 원본이 집계 단계에서 사라지므로 학습이 실제로
+        먹는 행렬은 원자료의 1/22.7이다. <code>spatial_idw2_all_group</code>은 피처 550개로
+        메모리 147.1MB이며 이쪽도 원자료보다 작다.
+      </figcaption>
+    </figure>
+
+    <h2>라우팅 판정 — 기본은 로컬이다</h2>
+    <figure>
+      <svg viewBox="0 0 800 210" role="img" aria-label="작업 성격에 따라 로컬과 Colab으로 갈리는 판정 흐름도">
+        <rect x="300" y="6" width="200" height="34" rx="6" fill="#1a1d24" stroke="#2a2f3a"/>
+        <text x="400" y="28" fill="#e6e9ef" font-size="13" text-anchor="middle">데이터 분석·학습 작업</text>
+
+        <path d="M400 40 L400 62" stroke="#2a2f3a" stroke-width="2" fill="none"/>
+        <rect x="278" y="62" width="244" height="34" rx="6" fill="#0b0d11" stroke="#58a6ff"/>
+        <text x="400" y="84" fill="#58a6ff" font-size="13" text-anchor="middle">GPU/TPU가 실제로 이득인가?</text>
+
+        <path d="M278 79 L150 79 L150 128" stroke="#3fb950" stroke-width="2" fill="none"/>
+        <text x="158" y="112" fill="#3fb950" font-size="12">아니오 (기본값)</text>
+        <rect x="20" y="128" width="260" height="70" rx="6" fill="#132218" stroke="#3fb950"/>
+        <text x="150" y="150" fill="#3fb950" font-size="13" font-weight="700" text-anchor="middle">로컬 22코어</text>
+        <text x="150" y="169" fill="#8b93a7" font-size="11.5" text-anchor="middle">LightGBM · sklearn RF · 보정 fit</text>
+        <text x="150" y="186" fill="#8b93a7" font-size="11.5" text-anchor="middle">전처리 · 피처 조립 · EDA</text>
+
+        <path d="M522 79 L650 79 L650 128" stroke="#d29922" stroke-width="2" fill="none"/>
+        <text x="600" y="112" fill="#d29922" font-size="12">예</text>
+        <rect x="520" y="128" width="260" height="70" rx="6" fill="#221d13" stroke="#d29922"/>
+        <text x="650" y="150" fill="#d29922" font-size="13" font-weight="700" text-anchor="middle">Colab Pro</text>
+        <text x="650" y="169" fill="#8b93a7" font-size="11.5" text-anchor="middle">딥러닝 학습·파인튜닝 · 임베딩 배치</text>
+        <text x="650" y="186" fill="#8b93a7" font-size="11.5" text-anchor="middle">CatBoost/XGBoost GPU · VRAM 16GB↑</text>
+      </svg>
+      <figcaption>
+        <strong>LightGBM 배포판은 GPU 빌드가 아니다</strong> — 코어 수만 좌우하므로 22코어
+        로컬을 두고 Colab에 올리면 <span class="warn">오히려 느려진다</span>. 노트북 15가
+        로컬 33분인데 Colab에서 33분 돌고도 절반을 못 간 전례가 이 판정의 근거다.
+      </figcaption>
+    </figure>
+
+    <h2>완료</h2>
+    <ul>
+      <li><strong>전역 규약</strong> — <code>~/.claude/CLAUDE.md</code> 8절 신설. 코드 영속성,
+        라우팅 판정표, 데이터 이동 규칙, colab-mcp 용법, 세션 준비물의 다섯 갈래.
+        모든 프로젝트에 적용된다.</li>
+      <li><strong>프로젝트 규약</strong> — <code>AGENTS.md</code>에 「실행 환경」 절.
+        이 저장소는 M9까지 전부 CPU 경로라 <strong>현재 작업은 전부 로컬</strong>이고,
+        Colab 라우팅은 딥러닝 도입 시점부터 발동한다.</li>
+      <li><strong><code>scripts/hybrid_runtime.py</code></strong> — 노트북 17·19의 0번·3번 셀이
+        각자 들고 있던 런타임 감지·경로 해석·핀 점검을 모았다. 복사본이 갈라지면 재현
+        게이트의 기준도 같이 갈라진다.</li>
+      <li><strong><code>scripts/export_features_for_colab.py</code></strong> — 원자료를 로컬에
+        묶어두기 위한 경로. 조립 뒤 <strong>컬럼 화이트리스트 검사</strong>가 격자 원본
+        누출을 막고, 어긋나면 파일을 쓰지 않고 멈춘다.</li>
+      <li><strong>선행 정리</strong> — 사용자가 노트북 19를 로컬 실행 완료해
+        <code>pending_execution.txt</code>의 등록을 해제했다. 등록부의 양방향 계약이
+        설계대로 작동해 <strong>종료 코드 1로 잡혀 있던 것</strong>을 0으로 되돌렸다.</li>
+    </ul>
+
+    <h2>설계에서 계약으로 고정한 것 둘</h2>
+    <ul>
+      <li><strong>가드를 막다른 길로 만들지 않는다.</strong> 노트북 17이 Colab에서
+        <code>RuntimeError</code>만 내고 대안을 주지 않아 사용자의 실행이 한 번 죽었다.
+        <code>bootstrap()</code>은 조건이 안 맞으면 <code>ok=False</code>와 함께
+        <strong>무엇을 하면 되는지</strong>를 <code>actions</code>에 담아 돌려준다.</li>
+      <li><strong>설치된 버전이 아니라 import되는 버전으로 판정한다.</strong>
+        <code>importlib.metadata</code>는 <code>dist-info</code>가 중복되면 거짓을 말한다 —
+        실제로 pandas·sklearn이 각각 <code>None</code>·<code>1.5.1</code>로 잘못 보고된 적이 있다.</li>
+    </ul>
+
+    <h2>드러난 함정 — 환경 핀이 갈려 있다</h2>
+    <table>
+      <tr><th>패키지</th><th><code>requirements-ci.txt</code></th><th>노트북 16·17·19 실측</th><th>이 로컬</th></tr>
+      <tr><td>pandas</td><td>2.2.2</td><td><strong>3.0.3</strong></td><td class="ok">3.0.3</td></tr>
+      <tr><td>scikit-learn</td><td>1.5.1</td><td><strong>1.9.0</strong></td><td class="ok">1.9.0</td></tr>
+      <tr><td>numpy</td><td>1.26.4</td><td>1.26.4</td><td class="ok">1.26.4</td></tr>
+      <tr><td>lightgbm</td><td>4.7.0</td><td>4.7.0</td><td class="ok">4.7.0</td></tr>
+    </table>
+    <p>
+      재현 게이트는 <strong>실측 쪽</strong>을 기준으로 걸려 있다. 다른 환경에서 노트북을
+      돌리면 게이트가 <span class="warn">예외 없이 조용히</span> 깨진다. 사용자 로컬은
+      실측과 일치하지만 <strong>CI 핀과는 갈려 있고, 이를 맞추는 것은 남은 숙제다</strong> —
+      이번에는 함정의 존재만 <code>AGENTS.md</code>에 적어 뒀다.
+    </p>
+
+    <h2>검증</h2>
+    <ul>
+      <li><code>pytest</code> <strong class="ok">375 → 388 passed</strong> (신규 13개)</li>
+      <li><code>check_notebook_integrity.py</code> <strong class="ok">종료 코드 0</strong>
+        (작업 전 1 → 노트북 19 등록 해제 후 0) · 실행 대기 0개</li>
+      <li>반출 실측 — <code>official_mean</code> 325.0MB → 14.3MB,
+        컬럼 검사 통과 · <code>spatial_idw2_all_group</code> 550피처 dry-run 통과</li>
+      <li><code>.gitignore</code>의 <code>data/interim/**</code>가 반출물을 실제로 차단하는 것을
+        <code>git check-ignore</code>로 확인</li>
+    </ul>
+
+    <h2>다음</h2>
+    <ul>
+      <li><strong>M9 판정 해석</strong> — 노트북 19의 실행 결과를 읽고 조건 A~E로
+        <code>APPLIED_BIAS_GRID</code> 확장 여부를 판정한다. 사전 등록된 예상 결말은
+        "narrow 유지"다.</li>
+      <li><strong>Colab 실행 드라이버</strong>(로컬 셀 → <code>run_code_cell</code> → 출력 회수)는
+        이번에 만들지 않았다. <code>open_colab_browser_connection</code> 호출이
+        <span class="warn">auto mode classifier에 차단</span>돼 검증할 수 없기 때문이다.
+        권한이 열리고 실제 GPU 작업이 생길 때 만든다.</li>
+      <li><strong>사용자 조치</strong> — ① colab-mcp 권한 승인, ② <code>~/.claude.json</code>의
+        GitHub PAT 평문 노출 회전.</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
