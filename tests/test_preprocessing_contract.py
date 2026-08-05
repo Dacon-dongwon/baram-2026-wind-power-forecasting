@@ -3,6 +3,8 @@ import pytest
 from baram.feature_config import (
   DEFAULT_FEATURE_SET,
   FEATURE_SETS,
+  FeatureSetConfig,
+  PhysicsConfig,
   feature_set_sha256,
   get_feature_set,
   resolve_feature_set,
@@ -19,6 +21,19 @@ from baram.reproducibility import sha256_text, stable_json_dumps
 
 def contractHash(contract):
   return sha256_text(stable_json_dumps(contract))
+
+
+def physicsPreset(**switches):
+  """통제군 위에 물리 블록만 얹은 arm config."""
+  base = get_feature_set("spatial_idw2_all_group")
+  return FeatureSetConfig(
+    name="physics_arm",
+    statistics=base.statistics,
+    include_lead=base.include_lead,
+    wind_vector=base.wind_vector,
+    spatial=base.spatial,
+    physics=PhysicsConfig(**switches),
+  )
 
 
 class TestGoldenRegression:
@@ -77,6 +92,53 @@ class TestDerivedContract:
   def test_FeatureSetConfig가_아니면_거부한다(self):
     with pytest.raises(TypeError, match="FeatureSetConfig"):
       build_preprocessing_contract("official_mean")
+
+
+class TestPhysicsContract:
+  def test_physics가_없으면_키도_없다(self):
+    for config in FEATURE_SETS.values():
+      assert "physics" not in build_preprocessing_contract(config)
+
+  def test_켠_블록만_계약에_남는다(self):
+    contract = build_preprocessing_contract(physicsPreset(shear=True))
+    assert contract["physics"]["blocks"] == ["shear"]
+    assert contract["physics"]["derived_from"] == (
+      "raw grid rows after wind vector, before aggregation"
+    )
+    assert "density" not in contract["physics"]
+
+  def test_가드_값을_계약에_박아_둔다(self):
+    """alpha clip과 calm 문턱은 결과 이전에 고정된 값이다(설계서 08 3.1절)."""
+    contract = build_preprocessing_contract(physicsPreset(shear=True))
+    assert contract["physics"]["shear"]["alpha_clip"] == [-0.3, 0.6]
+    assert contract["physics"]["shear"]["hub_height_m"] == pytest.approx(117.0)
+    assert contract["physics"]["shear"]["calm_speed_threshold"] == pytest.approx(1e-6)
+
+  def test_밀도_상수를_계약에_남긴다(self):
+    contract = build_preprocessing_contract(physicsPreset(density=True))
+    assert contract["physics"]["density"]["dry_air_gas_constant"] == pytest.approx(287.05)
+    assert contract["physics"]["density"]["virtual_temperature_coefficient"] == pytest.approx(
+      0.608
+    )
+
+  def test_spread는_집계_뒤_축과_여덟_컬럼을_남긴다(self):
+    contract = build_preprocessing_contract(physicsPreset(spread=True))
+    assert contract["physics"]["spread"]["sign"] == "ldaps - gfs"
+    assert len(contract["physics"]["spread"]["features"]) == 8
+    assert "derived_from" not in contract["physics"]
+
+  def test_arm마다_계약_hash가_다르다(self):
+    digests = {
+      name: contractHash(build_preprocessing_contract(config))
+      for name, config in {
+        "control": get_feature_set("spatial_idw2_all_group"),
+        "p1a": physicsPreset(shear=True),
+        "p1b": physicsPreset(density=True),
+        "p1c": physicsPreset(spread=True),
+        "p1d": physicsPreset(shear=True, density=True, spread=True),
+      }.items()
+    }
+    assert len(set(digests.values())) == 5
 
 
 class TestFeatureSetRecord:

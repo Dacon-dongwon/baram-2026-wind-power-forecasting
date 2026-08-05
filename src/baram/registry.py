@@ -24,7 +24,17 @@ from baram.feature_config import (
   feature_set_to_dict,
   get_feature_set,
 )
-from baram.features.wind_vector import DEFAULT_WIND_VECTOR_SPECS
+from baram.features.physics import (
+  DEFAULT_ALPHA_CLIP,
+  DRY_AIR_GAS_CONSTANT,
+  HUB_HEIGHT_M,
+  VIRTUAL_TEMPERATURE_COEFFICIENT,
+  source_spread_feature_names,
+)
+from baram.features.wind_vector import (
+  DEFAULT_CALM_SPEED_THRESHOLD,
+  DEFAULT_WIND_VECTOR_SPECS,
+)
 from baram.metrics import CAPACITY_KWH, TARGET_COLS
 from baram.reproducibility import (
   normalize_created_at_kst,
@@ -148,6 +158,41 @@ def build_preprocessing_contract(feature_set=None):
         for source, specs in sorted(DEFAULT_WIND_VECTOR_SPECS.items())
       },
     }
+
+  if config.physics is not None:
+    physics_contract = {
+      "blocks": [
+        name
+        for name, enabled in (
+          ("shear", config.physics.shear),
+          ("density", config.physics.density),
+          ("spread", config.physics.spread),
+        )
+        if enabled
+      ],
+      "missing_policy": "preserve_nan",
+    }
+    if config.physics.uses_raw_grid:
+      physics_contract["derived_from"] = "raw grid rows after wind vector, before aggregation"
+    if config.physics.shear:
+      physics_contract["shear"] = {
+        "hub_height_m": HUB_HEIGHT_M,
+        "alpha_clip": list(DEFAULT_ALPHA_CLIP),
+        "calm_speed_threshold": DEFAULT_CALM_SPEED_THRESHOLD,
+      }
+    if config.physics.density:
+      physics_contract["density"] = {
+        "formula": "sp / (R_d * T * (1 + 0.608 * q))",
+        "dry_air_gas_constant": DRY_AIR_GAS_CONSTANT,
+        "virtual_temperature_coefficient": VIRTUAL_TEMPERATURE_COEFFICIENT,
+      }
+    if config.physics.spread:
+      physics_contract["spread"] = {
+        "axis": "aggregated forecast time axis, after spatial pooling",
+        "sign": "ldaps - gfs",
+        "features": list(source_spread_feature_names()),
+      }
+    contract["physics"] = physics_contract
 
   if config.spatial is not None:
     contract["spatial_pooling"] = {

@@ -4,11 +4,23 @@
 재현해야 같은 RandomForest 점수가 나오므로, 아래 순서를 바꾸면 안 된다.
 
   ① raw grid 행에 wind vector 파생   (config.wind_vector)
+  ①' raw grid 행에 물리 파생          (config.physics.shear / density)
   ② forecast 시각 단위 grid 통계 집계 (config.statistics / include_lead)
   ③ 터빈 그룹별 공간 pooling          (config.spatial)
+  ③' 집계 시간축에 source spread      (config.physics.spread)
   ④ calendar feature를 맨 앞에 결합   (config.calendar)
 
-최종 컬럼 순서: calendar → ldaps 집계 → gfs 집계 → ldaps pooling → gfs pooling
+최종 컬럼 순서:
+  calendar → ldaps 집계 → gfs 집계 → ldaps pooling → gfs pooling → spread
+
+①'가 ① 뒤인 이유는 `windvec_*_speed`를 입력으로 쓰기 때문이고, ② 앞인 이유는
+`rho`·`v³`이 비선형이라 Jensen 부등식으로 집계 순서가 결과를 바꾸기 때문이다.
+③'만 집계 뒤인 이유는 LDAPS 16격자와 GFS 9격자에 행 대 행 대응이 없어 spread가
+두 source가 같은 시간축에 오른 뒤에만 정의되기 때문이다(설계서 08 3.0·8.2절).
+
+physics를 켜도 **기존 컬럼의 이름과 상대 순서는 바뀌지 않는다.** 새 컬럼은 각
+블록의 끝에 붙으며, 이것이 노트북 20 재현 게이트(조건 A)가 통과할 수 있는
+구조적 이유다.
 """
 
 from __future__ import annotations
@@ -19,6 +31,11 @@ import pandas as pd
 
 from baram.baseline import calendar_features
 from baram.feature_config import FeatureSetConfig
+from baram.features.physics import (
+  derive_physics_features,
+  derive_source_spread,
+  source_spread_feature_names,
+)
 from baram.features.turbine_spatial import fit_turbine_spatial_pooler
 from baram.features.weather_grid import build_weather_feature_pair, build_weather_features
 from baram.features.wind_vector import derive_wind_vector_features
@@ -70,6 +87,31 @@ def _derive_vector_frames(config, frames):
   }
 
 
+def _derive_physics_frames(config, vector_frames):
+  """①' 원시 격자 물리 파생. wind vector가 만든 풍속을 입력으로 쓴다."""
+  physics = config.physics
+  if physics is None or not physics.uses_raw_grid:
+    return dict(vector_frames)
+  return {
+    key: derive_physics_features(
+      frame,
+      source=key.split("_")[0],
+      shear=physics.shear,
+      density=physics.density,
+    )
+    for key, frame in vector_frames.items()
+  }
+
+
+def _build_spread_features(config, weather_features):
+  """③' source spread. 집계 컬럼만 쓰고 pooling은 하지 않는다."""
+  physics = config.physics
+  if physics is None or not physics.spread:
+    return None
+  spread = derive_source_spread(weather_features)
+  return spread[["forecast_kst_dtm", *source_spread_feature_names()]]
+
+
 def _merge_on_forecast(left, right):
   return left.merge(
     right,
@@ -119,8 +161,15 @@ def _align_to_time_axis(time_index, features, frame_name):
   return merged
 
 
-def _assemble_matrix(config, time_index, weather_features, spatial_features, frame_name):
-  """④ calendar를 맨 앞에 두고 집계 → 공간 순서로 결합한다."""
+def _assemble_matrix(
+  config,
+  time_index,
+  weather_features,
+  spatial_features,
+  spread_features,
+  frame_name,
+):
+  """④ calendar를 맨 앞에 두고 집계 → 공간 → spread 순서로 결합한다."""
   merged = _align_to_time_axis(time_index, weather_features, frame_name)
   parts = []
   if config.calendar:
@@ -130,6 +179,10 @@ def _assemble_matrix(config, time_index, weather_features, spatial_features, fra
   if spatial_features is not None:
     spatial_merged = _align_to_time_axis(time_index, spatial_features, f"{frame_name} spatial")
     parts.append(spatial_merged.drop(columns=["forecast_kst_dtm"]))
+
+  if spread_features is not None:
+    spread_merged = _align_to_time_axis(time_index, spread_features, f"{frame_name} spread")
+    parts.append(spread_merged.drop(columns=["forecast_kst_dtm"]))
 
   matrix = pd.concat(parts, axis=1)
   duplicated = list(matrix.columns[matrix.columns.duplicated()])
@@ -181,6 +234,7 @@ def build_train_features(config, *, time_index, ldaps, gfs, turbine_locations=No
   _require_turbine_locations(config, turbine_locations)
 
   vector_frames = _derive_vector_frames(config, {"ldaps_train": ldaps, "gfs_train": gfs})
+  vector_frames = _derive_physics_frames(config, vector_frames)
   weather = build_weather_features(
     vector_frames["ldaps_train"],
     vector_frames["gfs_train"],
@@ -208,7 +262,14 @@ def build_train_features(config, *, time_index, ldaps, gfs, turbine_locations=No
       column for column in spatial_features.columns if column != "forecast_kst_dtm"
     )
 
-  matrix = _assemble_matrix(config, time_index, weather, spatial_features, "train")
+  matrix = _assemble_matrix(
+    config,
+    time_index,
+    weather,
+    spatial_features,
+    _build_spread_features(config, weather),
+    "train",
+  )
   feature_columns = tuple(matrix.columns)
   return TrainFeatureBuild(
     config=config,
@@ -231,6 +292,7 @@ def build_test_features(config, *, time_index, ldaps, gfs, spatial_poolers=None)
     )
 
   vector_frames = _derive_vector_frames(config, {"ldaps_test": ldaps, "gfs_test": gfs})
+  vector_frames = _derive_physics_frames(config, vector_frames)
   weather = build_weather_features(
     vector_frames["ldaps_test"],
     vector_frames["gfs_test"],
@@ -243,7 +305,14 @@ def build_test_features(config, *, time_index, ldaps, gfs, spatial_poolers=None)
     spatial_features = _merge_on_forecast(
       *[poolers[source].transform(vector_frames[f"{source}_test"]) for source in WEATHER_SOURCES]
     )
-  return _assemble_matrix(config, time_index, weather, spatial_features, "test")
+  return _assemble_matrix(
+    config,
+    time_index,
+    weather,
+    spatial_features,
+    _build_spread_features(config, weather),
+    "test",
+  )
 
 
 def build_feature_pipeline(
@@ -268,7 +337,7 @@ def build_feature_pipeline(
     "ldaps_test": test_ldaps,
     "gfs_test": test_gfs,
   }
-  vector_frames = _derive_vector_frames(config, frames)
+  vector_frames = _derive_physics_frames(config, _derive_vector_frames(config, frames))
 
   weather_pair = build_weather_feature_pair(
     vector_frames["ldaps_train"],
@@ -293,11 +362,20 @@ def build_feature_pipeline(
       column for column in spatial_train.columns if column != "forecast_kst_dtm"
     )
 
+  spread_train = _build_spread_features(config, weather_pair.train)
+  spread_test = _build_spread_features(config, weather_pair.test)
+  spread_columns = (
+    ()
+    if spread_train is None
+    else tuple(column for column in spread_train.columns if column != "forecast_kst_dtm")
+  )
+
   train_matrix = _assemble_matrix(
     config,
     train_time_index,
     weather_pair.train,
     spatial_train,
+    spread_train,
     "train",
   )
   test_matrix = _assemble_matrix(
@@ -305,6 +383,7 @@ def build_feature_pipeline(
     test_time_index,
     weather_pair.test,
     spatial_test,
+    spread_test,
     "test",
   )
   if list(train_matrix.columns) != list(test_matrix.columns):
@@ -321,6 +400,7 @@ def build_feature_pipeline(
     weather_profile={
       "aggregated_feature_count": len(weather_pair.feature_columns),
       "spatial_feature_count": len(spatial_columns),
+      "spread_feature_count": len(spread_columns),
       "total_feature_count": len(feature_columns),
     },
   )

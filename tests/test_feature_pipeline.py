@@ -4,12 +4,16 @@ import pytest
 
 from baram.feature_config import (
   FeatureSetConfig,
+  PhysicsConfig,
   SpatialPoolingConfig,
   get_feature_set,
 )
+from baram.features.physics import source_spread_feature_names
 from baram.feature_pipeline import (
   FeaturePipeline,
   build_feature_pipeline,
+  build_test_features,
+  build_train_features,
   target_group_id,
 )
 from baram.metrics import TARGET_COLS
@@ -28,10 +32,38 @@ VECTOR_COLUMNS = {
   ],
 }
 EXTRA_COLUMNS = {"ldaps": ["surface_t2m"], "gfs": ["surface_t2m", "surface_sp"]}
+# 물리 파생과 source spread가 요구하는 실제 컬럼 이름과 (중심, 표준편차).
+# 값이 물리적으로 말이 되어야 밀도 분모가 음수로 가거나 alpha가 폭주하지 않는다.
+PHYSICS_COLUMNS = {
+  "ldaps": {
+    "heightAboveGround_2_t": (281.0, 2.0),
+    "heightAboveGround_2_q": (0.007, 0.001),
+    "surface_0_sp": (90673.0, 200.0),
+    "meanSea_0_prmsl": (102000.0, 300.0),
+    "etc_0_lcc": (0.5, 0.2),
+    "etc_0_mcc": (0.4, 0.2),
+    "etc_0_hcc": (0.3, 0.2),
+  },
+  "gfs": {
+    "heightAboveGround_2_2t": (283.0, 2.0),
+    "heightAboveGround_2_2sh": (0.007, 0.001),
+    "surface_0_sp": (95444.0, 200.0),
+    "meanSea_0_prmsl": (102000.0, 300.0),
+    "lowCloudLayer_0_lcc": (0.5, 0.2),
+    "middleCloudLayer_0_mcc": (0.4, 0.2),
+    "highCloudLayer_0_hcc": (0.3, 0.2),
+  },
+}
 
 
-def makeWeatherFrame(source, *, start, periods, seed=0):
-  """grid 수·lead 계약을 만족하는 합성 NWP frame."""
+def makeWeatherFrame(source, *, start, periods, seed=0, physics=False):
+  """grid 수·lead 계약을 만족하는 합성 NWP frame.
+
+  `physics=False`가 기본인 이유는 이 생성기를 `test_calibration`·`test_gbm`이 함께
+  쓰기 때문이다. 컬럼을 더하면 그쪽 모델이 보는 행렬이 바뀌고, 난수 소비 순서가
+  바뀌면 기존 값까지 전부 밀린다. 물리 컬럼은 **뒤에서만** 뽑아 기본 경로의 난수
+  흐름을 건드리지 않는다.
+  """
   generator = np.random.default_rng(seed)
   gridCount = GRID_COUNTS[source]
   rows = []
@@ -48,7 +80,21 @@ def makeWeatherFrame(source, *, start, periods, seed=0):
       for column in VECTOR_COLUMNS[source] + EXTRA_COLUMNS[source]:
         row[column] = float(generator.normal(loc=5.0 + timeIndex * 0.1, scale=1.0))
       rows.append(row)
-  return pd.DataFrame(rows)
+  frame = pd.DataFrame(rows)
+  if not physics:
+    return frame
+
+  physicsGenerator = np.random.default_rng(seed + 1000)
+  rowCount = len(frame)
+  if source == "ldaps":
+    # LDAPS 50 m는 성분 max/min으로만 온다. max >= min 계약을 지켜서 만든다.
+    for component in ("MU", "MV"):
+      center = physicsGenerator.normal(loc=6.0, scale=1.0, size=rowCount)
+      frame[f"heightAboveGround_50_50{component}max"] = center + 0.5
+      frame[f"heightAboveGround_50_50{component}min"] = center - 0.5
+  for column, (center, scale) in PHYSICS_COLUMNS[source].items():
+    frame[column] = physicsGenerator.normal(loc=center, scale=scale, size=rowCount)
+  return frame
 
 
 def makeTurbineLocations():
@@ -77,6 +123,25 @@ def weatherFrames():
     "train_gfs": makeWeatherFrame("gfs", start="2024-01-01 01:00", periods=8, seed=2),
     "test_ldaps": makeWeatherFrame("ldaps", start="2025-01-01 01:00", periods=5, seed=3),
     "test_gfs": makeWeatherFrame("gfs", start="2025-01-01 01:00", periods=5, seed=4),
+  }
+
+
+@pytest.fixture
+def physicsWeatherFrames():
+  """물리 파생·spread 입력 컬럼까지 갖춘 frame. 시간축은 `weatherFrames`와 같다."""
+  return {
+    "train_ldaps": makeWeatherFrame(
+      "ldaps", start="2024-01-01 01:00", periods=8, seed=1, physics=True
+    ),
+    "train_gfs": makeWeatherFrame(
+      "gfs", start="2024-01-01 01:00", periods=8, seed=2, physics=True
+    ),
+    "test_ldaps": makeWeatherFrame(
+      "ldaps", start="2025-01-01 01:00", periods=5, seed=3, physics=True
+    ),
+    "test_gfs": makeWeatherFrame(
+      "gfs", start="2025-01-01 01:00", periods=5, seed=4, physics=True
+    ),
   }
 
 
@@ -388,6 +453,231 @@ class TestSpatialGuards:
       onePipeline.train_matrix[oneSpatial],
       bothPipeline.train_matrix[bothFiltered],
     )
+
+
+def armConfig(**switches):
+  """통제군(spatial_idw2_all_group) 위에 물리 블록만 얹은 arm config."""
+  base = get_feature_set("spatial_idw2_all_group")
+  return FeatureSetConfig(
+    name="physics_arm",
+    statistics=base.statistics,
+    include_lead=base.include_lead,
+    wind_vector=base.wind_vector,
+    spatial=base.spatial,
+    calendar=base.calendar,
+    physics=PhysicsConfig(**switches),
+  )
+
+
+PHYSICS_ARMS = {
+  "P1a": ({"shear": True}, 35),
+  "P1b": ({"density": True}, 28),
+  "P1c": ({"spread": True}, 8),
+  "P1d": ({"shear": True, "density": True, "spread": True}, 71),
+}
+
+
+class TestPhysicsWiring:
+  """설계서 08 8.2절 — 삽입 지점과 기존 컬럼 불변성."""
+
+  @pytest.fixture
+  def controlPipeline(self, physicsWeatherFrames, timeAxes):
+    return buildPipeline(
+      get_feature_set("spatial_idw2_all_group"),
+      physicsWeatherFrames,
+      timeAxes,
+      turbineLocations=makeTurbineLocations(),
+    )
+
+  @pytest.mark.parametrize("armName", sorted(PHYSICS_ARMS))
+  def test_arm별_증가분이_설계서_예상과_같다(
+    self, armName, controlPipeline, physicsWeatherFrames, timeAxes
+  ):
+    switches, expectedGrowth = PHYSICS_ARMS[armName]
+    armed = buildPipeline(
+      armConfig(**switches), physicsWeatherFrames, timeAxes, turbineLocations=makeTurbineLocations()
+    )
+
+    growth = len(armed.feature_columns) - len(controlPipeline.feature_columns)
+    assert growth == expectedGrowth
+
+  @pytest.mark.parametrize("armName", sorted(PHYSICS_ARMS))
+  def test_기존_컬럼은_이름도_순서도_값도_안_바뀐다(
+    self, armName, controlPipeline, physicsWeatherFrames, timeAxes
+  ):
+    """재현 게이트(조건 A)가 통과할 수 있는 구조적 이유를 테스트로 못 박는다."""
+    switches, _ = PHYSICS_ARMS[armName]
+    armed = buildPipeline(
+      armConfig(**switches), physicsWeatherFrames, timeAxes, turbineLocations=makeTurbineLocations()
+    )
+
+    controlColumns = list(controlPipeline.feature_columns)
+    survivors = [name for name in armed.feature_columns if name in set(controlColumns)]
+    assert survivors == controlColumns
+
+    for matrixName in ("train_matrix", "test_matrix"):
+      pd.testing.assert_frame_equal(
+        getattr(controlPipeline, matrixName),
+        getattr(armed, matrixName)[controlColumns],
+      )
+
+  @pytest.mark.parametrize("armName", sorted(PHYSICS_ARMS))
+  def test_새_컬럼은_phys나_spread_접두를_쓴다(
+    self, armName, controlPipeline, physicsWeatherFrames, timeAxes
+  ):
+    switches, _ = PHYSICS_ARMS[armName]
+    armed = buildPipeline(
+      armConfig(**switches), physicsWeatherFrames, timeAxes, turbineLocations=makeTurbineLocations()
+    )
+
+    added = [
+      name
+      for name in armed.feature_columns
+      if name not in set(controlPipeline.feature_columns)
+    ]
+    assert added
+    assert all(
+      "_phys_" in name or name.startswith("spread_") for name in added
+    )
+
+  def test_물리_컬럼은_같은_source의_windvec_뒤에_온다(self, physicsWeatherFrames, timeAxes):
+    """①' 물리 파생이 ①(wind vector) 뒤라는 것이 컬럼 순서로 드러난다."""
+    armed = buildPipeline(
+      armConfig(shear=True, density=True),
+      physicsWeatherFrames,
+      timeAxes,
+      turbineLocations=makeTurbineLocations(),
+    )
+    columns = list(armed.feature_columns)
+
+    for source in ("ldaps", "gfs"):
+      lastVector = max(
+        index
+        for index, name in enumerate(columns)
+        if name.startswith(f"{source}_windvec_") and name.endswith("_mean")
+      )
+      firstPhysics = min(
+        index
+        for index, name in enumerate(columns)
+        if name.startswith(f"{source}_phys_") and name.endswith("_mean")
+      )
+      assert lastVector < firstPhysics
+
+  def test_spread는_pooling_뒤_맨_끝에_온다(self, physicsWeatherFrames, timeAxes):
+    """③' source spread는 두 source가 한 프레임에 오른 뒤에만 정의된다."""
+    armed = buildPipeline(
+      armConfig(shear=True, density=True, spread=True),
+      physicsWeatherFrames,
+      timeAxes,
+      turbineLocations=makeTurbineLocations(),
+    )
+    columns = list(armed.feature_columns)
+
+    assert columns[-8:] == list(source_spread_feature_names())
+    lastPooling = max(index for index, name in enumerate(columns) if name.endswith("_idw"))
+    assert lastPooling < len(columns) - 8
+
+  def test_spread는_pooling하지_않는다(self, physicsWeatherFrames, timeAxes):
+    armed = buildPipeline(
+      armConfig(spread=True), physicsWeatherFrames, timeAxes, turbineLocations=makeTurbineLocations()
+    )
+
+    assert not any(
+      name.startswith("spread_") and name.endswith(("_idw", "_nearest"))
+      for name in armed.feature_columns
+    )
+
+  def test_own_group에서도_spread는_세_target에_모두_남는다(self, physicsWeatherFrames, timeAxes):
+    base = get_feature_set("spatial_nearest_own_group")
+    config = FeatureSetConfig(
+      name="own_group_spread",
+      statistics=base.statistics,
+      include_lead=base.include_lead,
+      wind_vector=base.wind_vector,
+      spatial=base.spatial,
+      physics=PhysicsConfig(spread=True),
+    )
+    armed = buildPipeline(
+      config, physicsWeatherFrames, timeAxes, turbineLocations=makeTurbineLocations()
+    )
+
+    for target in TARGET_COLS:
+      selected = set(armed.target_feature_columns[target])
+      assert set(source_spread_feature_names()) <= selected
+
+  def test_physics를_끄면_물리_컬럼이_하나도_없다(self, controlPipeline):
+    assert not any(
+      "_phys_" in name or name.startswith("spread_")
+      for name in controlPipeline.feature_columns
+    )
+    assert controlPipeline.weather_profile["spread_feature_count"] == 0
+
+  def test_train과_test의_컬럼이_같다(self, physicsWeatherFrames, timeAxes):
+    armed = buildPipeline(
+      armConfig(shear=True, density=True, spread=True),
+      physicsWeatherFrames,
+      timeAxes,
+      turbineLocations=makeTurbineLocations(),
+    )
+
+    assert list(armed.train_matrix.columns) == list(armed.test_matrix.columns)
+    assert list(armed.train_matrix.columns) == list(armed.feature_columns)
+
+  def test_입력_frame을_바꾸지_않는다(self, physicsWeatherFrames, timeAxes):
+    before = {name: frame.copy(deep=True) for name, frame in physicsWeatherFrames.items()}
+    buildPipeline(
+      armConfig(shear=True, density=True, spread=True),
+      physicsWeatherFrames,
+      timeAxes,
+      turbineLocations=makeTurbineLocations(),
+    )
+
+    for name, frame in physicsWeatherFrames.items():
+      pd.testing.assert_frame_equal(frame, before[name])
+
+  def test_같은_입력이면_결정론적이다(self, physicsWeatherFrames, timeAxes):
+    config = armConfig(shear=True, density=True, spread=True)
+    left = buildPipeline(
+      config, physicsWeatherFrames, timeAxes, turbineLocations=makeTurbineLocations()
+    )
+    right = buildPipeline(
+      config, physicsWeatherFrames, timeAxes, turbineLocations=makeTurbineLocations()
+    )
+
+    pd.testing.assert_frame_equal(left.train_matrix, right.train_matrix)
+    pd.testing.assert_frame_equal(left.test_matrix, right.test_matrix)
+
+  def test_CLI_경로도_같은_컬럼을_만든다(self, physicsWeatherFrames, timeAxes):
+    """train CLI(build_train_features)와 inference CLI(build_test_features) 대칭."""
+    config = armConfig(shear=True, density=True, spread=True)
+    build = build_train_features(
+      config,
+      time_index=timeAxes["train_time_index"],
+      ldaps=physicsWeatherFrames["train_ldaps"],
+      gfs=physicsWeatherFrames["train_gfs"],
+      turbine_locations=makeTurbineLocations(),
+    )
+    testMatrix = build_test_features(
+      config,
+      time_index=timeAxes["test_time_index"],
+      ldaps=physicsWeatherFrames["test_ldaps"],
+      gfs=physicsWeatherFrames["test_gfs"],
+      spatial_poolers=build.spatial_poolers,
+    )
+    pipeline = buildPipeline(
+      config, physicsWeatherFrames, timeAxes, turbineLocations=makeTurbineLocations()
+    )
+
+    assert list(build.feature_columns) == list(pipeline.feature_columns)
+    assert list(testMatrix.columns) == list(pipeline.feature_columns)
+    pd.testing.assert_frame_equal(testMatrix, pipeline.test_matrix)
+
+  def test_spread_컬럼_수를_profile에_남긴다(self, physicsWeatherFrames, timeAxes):
+    armed = buildPipeline(
+      armConfig(spread=True), physicsWeatherFrames, timeAxes, turbineLocations=makeTurbineLocations()
+    )
+
+    assert armed.weather_profile["spread_feature_count"] == 8
 
 
 class TestPipelineType:
