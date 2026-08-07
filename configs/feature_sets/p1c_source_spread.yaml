@@ -1,0 +1,22 @@
+# P1c — source spread (LDAPS-GFS 차) 8컬럼을 운영 피처셋 위에 얹는다.
+#
+# 설계서 09 4.2절이 사전 등록한 S6 제출물의 피처셋이다. **채택 후보가 아니다** —
+# M4는 설계서 08 6절에서 이 arm을 기각했고(아홉 fold Δ -0.000692 · 부호 3/9),
+# 이 파일은 그 판정을 뒤집지 않는다. 여기서 재는 것은 후보가 아니라 전이율의 자(尺)다.
+#
+# **프리셋으로 등록하지 않는 이유.** model sidecar가 `feature_set.config`를 통째로
+# 임베드하고 `registry.feature_set_from_metadata()`가 프리셋 이름이 아니라 그
+# payload에서 복원한다. 따라서 이 YAML로 학습하면 `FEATURE_SETS`를 전혀 건드리지
+# 않고 학습->추론이 왕복하며, 기존 프리셋 4종의 `resolved_sha256`이 구조적으로
+# 바뀔 수 없다(설계서 08 8.1절이 지키려던 그 불변이다).
+#
+# 그 대신 metadata의 `source`가 `yaml:p1c_source_spread.yaml`이 되므로 **이 파일이
+# 커밋돼 있어야 재현된다.** 그것이 이 파일이 저장소에 있는 이유다.
+#
+# 사용:
+#   python -m baram.train --run --feature-set-config configs/feature_sets/p1c_source_spread.yaml ...
+extends: spatial_idw2_all_group
+overrides:
+  name: spatial_idw2_all_group+p1c
+  physics:
+    spread: true
