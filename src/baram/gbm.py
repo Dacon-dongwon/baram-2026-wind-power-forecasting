@@ -50,6 +50,20 @@ CATBOOST_PARAMS = {
   "allow_writing_files": False,
 }
 
+# CatBoost의 시드 인자 이름. LightGBM은 `random_state`이고 CatBoost는 `random_seed`다.
+CATBOOST_SEED_KEY = "random_seed"
+
+# `BaselineRunConfig.model_params`에 실을 값. `CATBOOST_PARAMS`에서 시드만 뺀 사본이다.
+#
+# `effective_model_params()`는 모델 종류를 모른 채 `random_state`를 **반드시** 채운다.
+# 그대로 두면 기록에 시드 키가 둘 남고, `--seed 43`으로 돌린 실행에서 `random_seed 42`와
+# `random_state 43`이 갈린다 — registry가 실제로 학습한 시드와 다른 값을 가리키게 된다.
+# 남기는 쪽을 `random_state`로 고른 것은 그 키가 `--seed`와 `metadata["seed"]`에
+# 이미 대응돼 있고 `lgbm_pooled` 기록과 같은 모양이기 때문이다.
+CATBOOST_RUN_PARAMS = {
+  key: value for key, value in CATBOOST_PARAMS.items() if key != CATBOOST_SEED_KEY
+}
+
 # pooled 학습에서 그룹을 구분하는 피처 이름.
 GROUP_ID_COLUMN = "pooled_group_id"
 GROUP_ID_VALUES = {target: index + 1 for index, target in enumerate(TARGET_COLS)}
@@ -63,10 +77,31 @@ def make_lightgbm(**overrides):
 
 
 def make_catboost(**overrides):
-  """CatBoost estimator 팩토리. 라이브러리는 호출 시점에만 필요하다."""
+  """CatBoost estimator 팩토리. 라이브러리는 호출 시점에만 필요하다.
+
+  **`random_state`를 받으면 `random_seed`로 옮긴다.** 두 이름이 함께 들어가면 CatBoost는
+  생성자를 통과시킨 뒤 **`fit()`에서** 터진다 —
+  `only one of the parameters random_seed, random_state should be initialized`.
+  제출 경로는 estimator를 만든 다음 보정 OOF를 한참 돌리므로 그 자리에서 터지면 몇 분을
+  버린다. `make_lightgbm()`과 같은 인자(`random_state`)로 부를 수 있게 하는 것이
+  `train.py`가 두 모델을 한 갈래로 다루는 근거이기도 하다.
+
+  둘을 **함께 명시**하는 것은 막는다. 어느 쪽을 이기게 해도 사용자는 자기가 준 값이
+  반영됐다고 믿게 되며, 그것은 `--n-estimators`를 pooled에서 막는 것과 같은 이유다.
+  **그 검사는 import보다 앞에 둔다** — catboost가 없는 환경에서도 인자 조합은 순수
+  파이썬으로 판정할 수 있고, 뒤에 두면 그 계약을 지키는 테스트가 통째로 skip된다.
+  """
+  if CATBOOST_SEED_KEY in overrides and "random_state" in overrides:
+    raise ValueError(
+      f"{CATBOOST_SEED_KEY}와 random_state를 함께 지정할 수 없습니다. 시드는 하나만 주세요"
+    )
+
   from catboost import CatBoostRegressor
 
-  return CatBoostRegressor(**{**CATBOOST_PARAMS, **overrides})
+  params = {**CATBOOST_PARAMS, **overrides}
+  if "random_state" in params:
+    params[CATBOOST_SEED_KEY] = params.pop("random_state")
+  return CatBoostRegressor(**params)
 
 
 @dataclass(frozen=True)
@@ -124,6 +159,38 @@ class PooledBundle:
     `registry.build_model_artifact()`가 `target_model_types`를 채울 때 읽는다.
     """
     return {target: self.model for target in TARGET_COLS}
+
+
+@dataclass
+class CatBoostPooledBundle(PooledBundle):
+  """`cat_pooled` 제출 bundle (설계서 10 3.1절).
+
+  **필드도 계산도 예측 경로도 `PooledBundle`과 같다 — 타입만 가른다.** 같은 것을 두고
+  클래스를 나눈 이유는 `registry.build_model_artifact()`가 `type(bundle).__name__`을
+  그대로 `model_type`으로 적기 때문이다. 한 클래스를 쓰면 registry에서 `lgbm` 실행과
+  `cat` 실행이 구분되지 않고, 앙상블 구성원을 나중에 되짚을 때 어느 행이 무엇인지
+  알 수 없다. `target_model_types`가 `CatBoostRegressor`를 적기는 하지만 그것은
+  sidecar 안쪽이고, registry CSV의 비교용 컬럼은 `model_type` 하나다.
+
+  **상속이 곧 배관이다.** `inference.py`의 `isinstance(bundle, PooledBundle)` 분기가
+  상속 덕에 그대로 맞으므로 추론에 갈래를 더하지 않는다 — 계산이 같은데 갈래를 나누면
+  두 갈래가 갈라질 자리가 생긴다. 이 관계는 `tests/test_cli.py`가 실제 추론을 돌려
+  지킨다.
+
+  **`model_sha256`이 재실행 간에 재현되지 않는다 — CatBoost 쪽만 그렇다.** CatBoost는
+  직렬화 blob 안에 매 `fit()`마다 새로 뽑은 `model_guid`를 넣는다. 같은 데이터·같은
+  시드·같은 버전으로 두 번 학습하면 **예측은 비트 단위로 같지만** pickle 바이트는
+  31자리(`model_guid` 문자열)가 다르고, 그래서 `registry`가 그 바이트로 계산하는
+  `model_sha256`과 그것을 품은 `metadata_sha256`이 흔들린다. `LGBMRegressor`는 두 값이
+  모두 안정적이다.
+
+  **재현의 정본은 예측이지 pickle이 아니다.** `config_sha256` · `run_id` ·
+  제출 CSV의 `submission_sha256`은 `cat_pooled`에서도 재현되며, 이 저장소의 판정은
+  전부 그쪽에 걸려 있다. 로드 경로도 안전하다 — `load_registered_model_artifact()`는
+  **실제로 기록된 그 바이트**를 registry hash와 대조하기 때문이다.
+  블록 3·4에서 `model_sha256`이 달라진 것을 "무언가 바뀌었다"로 읽지 않도록 여기 적어
+  둔다. `tests/test_gbm.py`가 이 성질을 값으로 고정한다.
+  """
 
 
 def _shared_columns_from_mapping(target_feature_columns):
@@ -308,6 +375,7 @@ def train_pooled_bundle(
   unscored_weight=1.0,
   spatial_poolers=None,
   calibration=None,
+  bundle_type=None,
 ):
   """제출 경로의 pooled 학습 — 모델을 버리지 않고 bundle로 돌려준다 (설계서 04 M8).
 
@@ -325,11 +393,25 @@ def train_pooled_bundle(
   하는데(설계서 06 2.2절) 그 절차는 이 함수가 받는 완성된 feature matrix가 아니라
   원자료와 창 경계를 필요로 한다. `calibration.fit_submission_calibration()`이 만든
   기록을 bundle에 실어 나르기만 하며, 적용은 추론 시점이다.
+
+  `bundle_type`은 돌려줄 bundle 클래스이고 기본은 `PooledBundle`이다. `cat_pooled`가
+  `CatBoostPooledBundle`을 받는 자리이며 **계산에는 아무 영향이 없다** — 학습 절차를
+  정하는 것은 `make_estimator`이고 이 인자가 정하는 것은 registry가 적을 이름뿐이다.
+  그래서 기본값으로 부르는 기존 실행은 바이트 단위로 그대로다.
   """
   from sklearn.impute import SimpleImputer
 
   if len(X_train) != len(train_frame) or not X_train.index.equals(train_frame.index):
     raise ValueError("X_train과 train_frame의 index/행 수가 일치해야 합니다")
+
+  # 학습을 시작하기 전에 막는다. `PooledBundle`의 하위 클래스가 아니면
+  # `inference._predict_with_bundle()`의 `isinstance` 분기가 RandomForest 경로로
+  # 조용히 떨어지고, 그 사고는 제출 CSV가 나온 뒤에야 드러난다.
+  bundle_type = PooledBundle if bundle_type is None else bundle_type
+  if not (isinstance(bundle_type, type) and issubclass(bundle_type, PooledBundle)):
+    raise ValueError(
+      f"bundle_type은 PooledBundle의 하위 클래스여야 합니다 (받은 값: {bundle_type!r})"
+    )
 
   feature_columns = list(X_train.columns)
   mapping = target_feature_columns or {target: feature_columns for target in TARGET_COLS}
@@ -382,7 +464,7 @@ def train_pooled_bundle(
       sample_weight=np.where(scored, 1.0, unscored_weight),
     )
 
-  return PooledBundle(
+  return bundle_type(
     imputer=imputer,
     model=model,
     feature_columns=feature_columns,
@@ -427,9 +509,12 @@ def predict_pooled_bundle(bundle, X_predict):
 
 __all__ = [
   "CATBOOST_PARAMS",
+  "CATBOOST_RUN_PARAMS",
+  "CATBOOST_SEED_KEY",
   "GROUP_ID_COLUMN",
   "GROUP_ID_VALUES",
   "LIGHTGBM_PARAMS",
+  "CatBoostPooledBundle",
   "PooledBundle",
   "PooledRun",
   "make_catboost",

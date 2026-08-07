@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM M5 블록 2 — CatBoostPooledBundle 배관 · 기존 실행 바이트 동일</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; margin-bottom:18px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  pre { background:#0b0d11; border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; font-size:.85rem; }
+  .num { font-variant-numeric:tabular-nums; }
+  .ok { color:var(--done); }
+  .no { color:var(--bad); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>M5 블록 2 — <code>cat_pooled</code> 배관. 코드만 짓고 아무것도 재지 않았다</h1>
+  <div class="sub">2026-08-07 KST · M5 블록 2(설계서 10 7.2절) · 브랜치 <code>feature/dev-dongwon05253-catboost-pooled-bundle</code> · 마감까지 <strong>6일 21시간</strong></div>
+
+  <div class="panel">
+    <h2>결론부터</h2>
+    <div class="decision">
+      <strong><code>cat_pooled</code>를 CLI에 배선했다.</strong>
+      <code>CatBoostPooledBundle</code>(<code>gbm.py</code>) · <code>MODEL_TYPES</code>에 항목 추가 ·
+      보정 가드 확장 · <code>DEFAULT_PINS</code>에 <code>catboost 1.2.10</code>.
+      <strong>학습은 0회다</strong> — 측정은 블록 3(노트북 22)이다.
+    </div>
+    <div class="decision">
+      <strong>배관 게이트의 핵심은 통과했다 — 기존 실행이 바이트 단위로 같다.</strong>
+      HEAD 사본과 작업 트리를 <strong>같은 fixture·같은 인자</strong>로 돌려
+      <code>model_sha256</code> · <code>metadata_sha256</code> · <code>submission_sha256</code> ·
+      <code>run_id</code> · <code>config_sha256</code>을 대조했고
+      <strong>다섯 케이스 전부 diff <span class="num">0</span></strong>이다.
+    </div>
+    <div class="warn">
+      <strong>배관을 짓는 도중에 지뢰 하나가 나왔다 — CatBoost는 시드 인자 이름이 다르고,
+      틀린 조합을 주면 <em>생성자가 아니라 <code>fit()</code>에서</em> 터진다.</strong>
+      <code>lgbm</code>은 <code>random_state</code>, <code>cat</code>은 <code>random_seed</code>인데
+      <code>BaselineRunConfig.effective_model_params()</code>는 모델 종류를 모른 채
+      <code>random_state</code>를 <strong>반드시</strong> 채운다. 그대로 배선했으면
+      <strong>보정 OOF를 한참 돌린 뒤에</strong> 죽었을 것이다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>1. 그 지뢰 — 실측</h2>
+    <p>CatBoost는 두 이름을 <strong>생성자에서는 조용히 받는다.</strong>
+    <code>get_params()</code>에도 둘 다 남는다. 터지는 것은 <code>fit()</code>이다.</p>
+    <pre>CatBoostRegressor(random_seed=42, random_state=43)      -&gt; 생성 성공
+  .get_params() -&gt; {'random_seed': 42, 'random_state': 43}
+  .fit(X, y)    -&gt; <span class="no">CatBoostError: only one of the parameters
+                   random_seed, random_state should be initialized.</span></pre>
+    <div class="bad">
+      <strong>이것이 조용한 사고가 되는 경로가 실재했다.</strong>
+      <code>--model-type cat_pooled --calibration bias_metric</code> 실행은
+      estimator를 만든 뒤 <strong>4블록 inner OOF를 먼저 돈다.</strong>
+      생성자만 통과하는 오류는 <strong>그 OOF의 첫 <code>fit()</code></strong>에서 드러나며,
+      제출 창 규모에서는 그때까지 이미 수십 초를 버린 뒤다.
+    </div>
+    <p>고친 방법은 <strong>한곳에 모으는 것</strong>이다.</p>
+    <ul>
+      <li><code>make_catboost()</code>가 <code>random_state</code>를 받으면 <code>random_seed</code>로
+      <strong>옮긴다.</strong> 이로써 두 팩토리를 <strong>같은 인자로</strong> 부를 수 있고,
+      <code>train.py</code>의 pooled 갈래는 모델 종류를 더 알 필요가 없다</li>
+      <li>둘을 <strong>함께 명시하면 거부</strong>한다 — 어느 쪽을 이기게 해도 사용자는 자기가 준
+      값이 반영됐다고 믿는다. <code>--n-estimators</code>를 pooled에서 막는 것과 같은 이유다</li>
+      <li><code>CATBOOST_RUN_PARAMS</code> = <code>CATBOOST_PARAMS</code>에서 <strong>시드만 뺀 사본</strong>.
+      registry에 실리는 것은 이쪽이라 <strong>기록의 시드 키가 하나</strong>로 유지된다 —
+      원본을 그대로 실었으면 <code>--seed 43</code> 실행에서 <code>random_seed 42</code>와
+      <code>random_state 43</code>이 갈려 <strong>registry가 실제로 학습한 시드와 다른 값</strong>을
+      가리켰을 것이다</li>
+    </ul>
+  </div>
+
+  <div class="panel">
+    <h2>2. 왜 클래스를 나눴는가 — 계산은 한 글자도 안 바꾸고</h2>
+    <p><code>CatBoostPooledBundle</code>은 <code>PooledBundle</code>을 상속만 하고
+    <strong>필드도 메서드도 더하지 않는다.</strong> 그런데도 클래스를 나눈 이유는 하나다.</p>
+    <pre>registry.build_model_artifact():
+    "model_type": type(bundle).__name__      # &lt;- registry CSV의 비교용 컬럼</pre>
+    <p>한 클래스를 쓰면 <strong>registry에서 <code>lgbm</code> 실행과 <code>cat</code> 실행이
+    구분되지 않는다.</strong> 블록 3이 E2·E3의 구성원을 되짚을 때 어느 행이 무엇인지 알 수 없다.</p>
+    <div class="decision">
+      <strong>그리고 상속이 곧 배관이다.</strong> <code>inference.py</code>의
+      <code>isinstance(bundle, PooledBundle)</code> 분기가 상속 덕에 그대로 맞으므로
+      <strong>추론에 갈래를 더하지 않았다</strong> — 계산이 같은데 갈래를 나누면
+      둘이 갈라질 자리만 생긴다.
+    </div>
+    <p>대신 <strong>학습 시점에 막는다.</strong> <code>train_pooled_bundle(bundle_type=...)</code>은
+    <code>PooledBundle</code>의 하위 클래스가 아닌 값을 받으면
+    <strong>학습을 시작하기 전에</strong> 거부한다. 통과시켰다면 pooled bundle이
+    <code>isinstance</code>를 빠져나가 <strong>RandomForest 경로로 조용히 떨어지고</strong>,
+    그 사고는 제출 CSV가 나온 뒤에야 드러난다.</p>
+  </div>
+
+  <div class="panel">
+    <h2>3. 배관 게이트 (설계서 10 9.1절) — 한 줄씩</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>확인</th><th>기대</th><th>결과</th></tr>
+      <tr><td>기본 실행 불변</td><td>오늘 이전과 <strong>바이트 단위로 같다</strong></td><td class="ok"><strong>diff 0</strong> (아래 4절)</td></tr>
+      <tr><td><code>DEFAULT_MODEL_TYPE</code></td><td><code>rf</code> 그대로</td><td class="ok"><code>rf</code> · 회귀 테스트로 못 박음</td></tr>
+      <tr><td><code>--calibration</code> 가드</td><td><code>cat_pooled</code>까지 넓히되 <code>rf</code>는 계속 거부</td><td class="ok">넓힘 · <code>rf</code> 거부 유지</td></tr>
+      <tr><td><code>--n-estimators</code>·<code>--n-jobs</code></td><td><code>cat_pooled</code>에서도 거부</td><td class="ok">두 pooled 모델 전부 거부</td></tr>
+      <tr><td>프리셋 4종 <code>sha256</code></td><td>불변</td><td class="ok"><code>c986efb8</code>·<code>3adc1340</code>·<code>241bcf22</code>·<code>ab772535</code></td></tr>
+      <tr><td><code>CATBOOST_PARAMS</code></td><td>기존 값 그대로</td><td class="ok">손대지 않음 (사본만 파생)</td></tr>
+      <tr><td>환경 핀</td><td><code>catboost 1.2.10</code> 추가</td><td class="ok"><code>DEFAULT_PINS</code>에 추가</td></tr>
+      <tr><td><code>pytest -q</code></td><td>493 + 신규</td><td class="ok"><strong>510 passed</strong> (+17)</td></tr>
+      <tr><td><code>check_notebook_integrity.py</code></td><td>22개 · 대기 0</td><td class="ok"><strong>22개</strong> · 대기 <strong>0</strong></td></tr>
+    </table>
+    </div>
+    <div class="decision">
+      <strong>기본값은 옮기지 않았다.</strong> 이 저장소가 <em>운영</em>하는 조합은
+      <code>lgbm_pooled</code>이지만 CLI 기본값은 <code>rf</code>다 —
+      <strong>둘은 다른 값</strong>이고, <code>cat_pooled</code>를 더하는 것은
+      <code>MODEL_TYPES</code> 튜플에 항목을 하나 넣는 것이지 기본값을 옮기는 것이 아니다.
+      (설계서 10 초안이 이 줄을 <code>lgbm_pooled</code>로 잘못 적었고 커밋
+      <code>825b9fd</code>가 정정했다. 블록 1 대시보드 로그에는 정정 전 문구가 남아
+      있으나 <strong>날짜가 붙은 기록이라 고치지 않는다</strong> — 정본은 설계서이고
+      맞는 값은 <code>rf</code>다.)
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>4. 바이트 동일성 — 어떻게 쟀는가</h2>
+    <p>"안 바뀌었을 것이다"로 두지 않고 <strong>HEAD 사본을 실제로 돌려 대조했다.</strong>
+    <code>git worktree</code>로 <code>ad3c4c3</code>를 꺼내고, <code>PYTHONPATH</code>만 바꿔
+    같은 스크립트를 두 번 돌린다.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>케이스</th><th><code>model_type</code></th><th><code>model_sha256</code></th><th><code>metadata_sha256</code></th><th><code>submission_sha256</code></th></tr>
+      <tr><td>기본 (<code>--model-type</code> 없음)</td><td>RandomForestBaselineBundle</td><td class="num">0a7265b3bdec</td><td class="num">d6b394e46aa5</td><td class="num">91579d0aa49d</td></tr>
+      <tr><td><code>rf</code> 명시</td><td>RandomForestBaselineBundle</td><td class="num">0a7265b3bdec</td><td class="num">d6b394e46aa5</td><td class="num">91579d0aa49d</td></tr>
+      <tr><td><code>lgbm_pooled</code></td><td>PooledBundle</td><td class="num">20b206ad0ad2</td><td class="num">941e4ce7a1e5</td><td class="num">071bcdfdc5f7</td></tr>
+      <tr><td><code>lgbm_pooled</code> + <code>bias_metric</code></td><td>PooledBundle</td><td class="num">0f8f42e4a668</td><td class="num">9cb653915cd4</td><td class="num">149f2efb1f92</td></tr>
+      <tr><td><code>lgbm_pooled</code> + <code>wide</code></td><td>PooledBundle</td><td class="num">dfd692205a2a</td><td class="num">1f5e2d26d503</td><td class="num">149f2efb1f92</td></tr>
+    </table>
+    </div>
+    <p>표의 값은 <strong>HEAD와 작업 트리에서 같다</strong>. 대조 항목 <span class="num">35</span>개
+    (5 케이스 × 7 필드) 전부 일치 — <strong>diff count = 0</strong>.</p>
+    <div class="warn">
+      <strong>첫 시도는 diff가 났고, 원인은 코드가 아니라 측정 방법이었다.</strong>
+      두 실행을 다른 디렉터리에서 돌렸더니 <code>metadata_sha256</code>만 갈렸다.
+      까 보니 차이는 <code>input_files.*.path</code> 세 줄뿐 —
+      <strong>metadata가 입력 파일 경로를 그대로 기록</strong>하기 때문이다.
+      입력 디렉터리를 공유하도록 고쳐 다시 재니 전부 일치했다.
+      (<code>model_sha256</code>과 <code>submission_sha256</code>은 처음부터 같았다.)
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>5. 신규 테스트 17개 — 무엇을 지키는가</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>파일</th><th>테스트</th><th>지키는 것</th></tr>
+      <tr><td rowspan="10"><code>test_gbm.py</code></td><td>시드 인자 이동</td><td><code>random_state</code>→<code>random_seed</code>. <strong>생성자만 보지 않고 실제로 <code>fit</code>까지 시킨다</strong> — 생성자는 통과하는 오류라 그러지 않으면 못 잡는다</td></tr>
+      <tr><td>두 시드 동시 지정 거부</td><td>조용히 한쪽을 이기게 하지 않는다. <strong><code>importorskip</code> 없이</strong> 돈다</td></tr>
+      <tr><td><code>CATBOOST_RUN_PARAMS</code></td><td>시드만 빠지고 나머지는 하나도 안 빠진다</td></tr>
+      <tr><td class="ok"><strong>하이퍼파라미터 리터럴 핀</strong></td><td class="ok"><strong>리뷰 반영.</strong> 종전 대조는 파생 dict을 원본과 비교해 <strong>둘이 함께 바뀌면 통과</strong>했다. 이제 <code>LIGHTGBM_PARAMS</code>·<code>CATBOOST_PARAMS</code>를 값으로 못 박아 <strong>튜닝하면 실제로 깨진다</strong></td></tr>
+      <tr><td>상속 관계</td><td>끊기면 추론이 RandomForest 경로로 떨어진다</td></tr>
+      <tr><td class="ok"><strong>필드 동일성</strong></td><td class="ok"><strong>리뷰 반영.</strong> "타입만 가른다"를 <code>dataclasses.fields</code>로 고정 — 필드를 더하면 pickle이 달라져 <code>model_sha256</code>이 이전 세대와 대조되지 않는다</td></tr>
+      <tr><td class="ok"><strong>결정성의 정본</strong></td><td class="ok"><strong>리뷰 반영.</strong> <code>cat</code>은 <strong>예측 동일 · pickle 다름</strong>, <code>lgbm</code>은 둘 다 동일. 블록 3·4가 <code>model_sha256</code> 차이를 오독하지 않게 한다</td></tr>
+      <tr><td><code>bundle_type</code>은 이름만 바꾼다</td><td>같은 estimator로 두 번 학습해 <strong>예측 비트 동일</strong></td></tr>
+      <tr><td>pickle 왕복</td><td>제출은 학습과 추론이 <strong>다른 프로세스</strong>다. 클래스가 pickle을 못 건너오면 <code>model_type</code>과 실제 로드되는 것이 갈린다</td></tr>
+      <tr><td>잘못된 <code>bundle_type</code> 거부</td><td>학습을 <strong>시작하기 전에</strong> 막는다 — 통과시키면 몇 분을 버린 뒤 잘못된 경로로 예측한 제출물이 나온다</td></tr>
+      <tr><td rowspan="6"><code>test_cli.py</code></td><td><code>MODEL_TYPES</code> 확장 · 기본값 고정</td><td>항목 추가이지 기본값 이동이 아니다</td></tr>
+      <tr><td class="ok"><strong>표가 단일 출처</strong></td><td class="ok"><strong>리뷰 반영.</strong> 실재하지 않는 셋째 모델을 표에 끼워 넣어 <code>model_params</code>가 따라오는지 확인 — 안 따라오면 pooled가 <strong>RandomForest 기본값으로 학습</strong>하면서 registry엔 RF 설정이 적힌다</td></tr>
+      <tr><td class="ok"><strong><code>--seed 43</code> 도달</strong></td><td class="ok"><strong>리뷰 반영.</strong> 기본값이 42라 <code>== 42</code>는 시드가 소실돼도 참이다. <strong>블록 3의 E1은 축이 시드 하나</strong>라 배관 버그가 "시드 평균 무력"이라는 <em>측정 결과</em>로 오독될 수 있다</td></tr>
+      <tr><td>registry 기록</td><td><code>CatBoostPooledBundle</code> · <code>CatBoostRegressor</code> · <strong>시드 키 하나</strong></td></tr>
+      <tr><td>추론</td><td><code>isinstance</code> 하나로 두 bundle을 다룬다</td></tr>
+      <tr><td>보정 end-to-end</td><td>가드를 넓혔으면 <strong>그 뒤 경로가 실제로 도는지</strong>까지 본다. <strong>리뷰 반영</strong>으로 <code>b != 0</code> 가드와 OOF 블록 길이 검사를 더했다 — 없으면 <code>b = 0</code>·빈 리스트에서 <strong>vacuous</strong>하게 통과한다</td></tr>
+      <tr><td><code>test_hybrid_runtime.py</code></td><td><code>DEFAULT_PINS</code></td><td><code>catboost 1.2.10</code>. <strong>노트북 경로만</strong> 덮는다는 한계는 7절에 적었다</td></tr>
+    </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>6. 산출물과 검증</h2>
+    <ul>
+      <li><code>src/baram/gbm.py</code> — <code>CatBoostPooledBundle</code> ·
+      <code>CATBOOST_RUN_PARAMS</code> · <code>make_catboost</code> 시드 정규화 ·
+      <code>train_pooled_bundle(bundle_type=...)</code></li>
+      <li><code>src/baram/train.py</code> — <code>MODEL_TYPE_CAT_POOLED</code> ·
+      <code>POOLED_MODEL_BUILDERS</code>(팩토리·bundle 클래스·상수 이름을 <strong>한 항목에 묶어</strong>
+      두 축이 갈리지 않게 한다) · 가드 확장</li>
+      <li><code>src/baram/inference.py</code> — <strong>코드 변경 없음</strong>. 상속으로 이미 맞고,
+      그 사실과 이유를 주석으로 남겼다</li>
+      <li><code>scripts/hybrid_runtime.py</code> — <code>DEFAULT_PINS</code>에 <code>catboost 1.2.10</code></li>
+      <li><code>requirements-ci.txt</code> — <strong><code>catboost==1.2.10</code> 추가.
+      게이트 목록 밖의 판단이다</strong>(아래 7절)</li>
+      <li>테스트 <strong>+17</strong> (<code>test_gbm.py</code> 10 · <code>test_cli.py</code> 6 ·
+      <code>test_hybrid_runtime.py</code> 1)</li>
+    </ul>
+    <h2>검증</h2>
+    <ul>
+      <li><code>pytest -q</code> — <strong class="ok">510 passed</strong> (기준선 493 + 신규 17)</li>
+      <li><code>check_notebook_integrity.py</code> — <strong class="ok">22개 통과</strong> · 실행 대기 <strong>0개</strong></li>
+      <li>바이트 동일성 — HEAD 사본 대조 <strong class="ok">diff 0</strong> (5 케이스 × 7 필드)</li>
+      <li>프리셋 4종 <code>sha256</code> — <strong class="ok">불변</strong></li>
+      <li><code>--help</code> — <code>train</code>·<code>inference</code> 둘 다
+      <strong>cp949 콘솔에서 exit 0</strong> (em dash 없음)</li>
+      <li>CLI 가드 조합 9종 수동 확인 — 기대 exit code와 전부 일치</li>
+    </ul>
+    <div class="bad">
+      <strong>GitHub Actions는 flagged라 404이고 CI가 돌지 않는다.</strong> check run 0건이 정상이며
+      기다리지 않는다. <strong>로컬 검증이 유일한 게이트</strong>다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>6.5 독립 리뷰 — 실질 지적 여덟 개를 반영했다</h2>
+    <p>코드를 짓고 나서 <strong>차원별 독립 리뷰</strong>(정합성 · 게이트 준수 · 테스트 품질 ·
+    계약 표류)를 돌렸다. 지적 대부분이 <strong>"테스트가 통과하지만 아무것도 지키지 않는다"</strong>
+    계열이었고, 그 성격상 내가 짠 테스트를 내가 다시 읽어서는 잘 안 보이는 것들이었다.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>지적</th><th>실측 확인</th><th>조치</th></tr>
+      <tr><td><strong>하이퍼파라미터 대조가 자기참조</strong> — 파생 dict을 원본과 비교해 <strong>둘이 함께 바뀌면 통과</strong>. 저장소 전체에서 CatBoost 리터럴을 박은 assert는 <code>random_seed == 42</code> 하나뿐이었다</td><td>맞다. <code>depth</code>를 6→8로 바꿔도 전부 통과했을 것</td><td class="ok">두 상수 <strong>리터럴 핀</strong> 신설. 9.1절 게이트 「기존 값 그대로」가 이제 실제로 지켜진다</td></tr>
+      <tr><td><strong><code>cat_pooled</code>의 <code>model_sha256</code>이 재실행 간 재현되지 않는다</strong></td><td class="no">맞다. 다른 바이트 <span class="num">31</span>개가 전부 <code>model_guid</code> 문자열 안 · 길이는 동일 · <strong>예측은 비트 동일</strong></td><td class="ok">고치지 않고 <strong>성질로 기록</strong>. docstring + 테스트로 고정해 블록 3·4의 오독을 막는다</td></tr>
+      <tr><td><strong>보정 테스트가 <code>b = 0</code>에서 vacuous</strong> — <code>calibrated == plain</code>으로 붕괴. lgbm 쌍둥이엔 있는 가드가 옮겨 적을 때 빠졌다</td><td>맞다. 동점 시 <code>_argbest</code>는 <strong>0에 가장 가까운 <code>b</code></strong>를 고른다</td><td class="ok"><code>assert bias != 0.0</code> + OOF 블록 <strong>길이 검사</strong> 추가</td></tr>
+      <tr><td><strong><code>--seed</code>가 estimator까지 도달하는지 재는 테스트가 없다</strong> — 기본값이 42라 <code>== 42</code>는 시드가 소실돼도 참</td><td>맞다. <strong>블록 3의 E1은 축이 시드 하나</strong>라 배관 버그가 <em>측정 결과</em>로 오독될 수 있다</td><td class="ok"><code>--seed 43</code> 테스트 신설 — 기록과 estimator 양쪽 확인</td></tr>
+      <tr><td><strong><code>_build_run_config</code>가 표를 안 보는 두 번째 진리원</strong> — 표에 항목만 더하면 pooled가 <code>else</code>로 떨어져 <strong>RandomForest 하이퍼파라미터로 학습</strong>한다</td><td>맞다. 세 리뷰어가 독립적으로 같은 곳을 짚었다</td><td class="ok"><code>PooledModelBuilder</code>에 <code>run_params</code>를 넣어 <strong>표에서 파생</strong>. 실재하지 않는 모델을 끼워 넣는 테스트로 고정</td></tr>
+      <tr><td><strong>시드 이중 지정 가드가 import 뒤에 있어</strong> catboost 없는 환경에서 통째로 skip</td><td>맞다. 순수 파이썬 판정인데 import에 묶여 있었다</td><td class="ok">가드를 <strong>import 앞으로</strong>. <code>importorskip</code> 제거</td></tr>
+      <tr><td><strong>"필드도 같다"가 어디에서도 고정되지 않는다</strong></td><td>맞다. 필드를 더해도 전부 통과했을 것</td><td class="ok"><code>dataclasses.fields</code> 동일성 테스트</td></tr>
+      <tr><td><strong><code>requirements-ci.txt</code>가 catboost를 빼서 신규 테스트가 CI에서 skip</strong></td><td class="no">맞다. 차단 실측 <strong>7개 skip</strong> — cat 배관이 한 줄도 안 돈다</td><td class="ok"><strong>추가했다</strong>(아래 판단)</td></tr>
+    </table>
+    </div>
+    <div class="warn">
+      <strong><code>requirements-ci.txt</code>에 catboost를 넣은 것은 9.1절 게이트 목록 밖의 판단이다.</strong>
+      그 파일의 종전 근거는 "CI는 노트북을 실행하지 않아 얻는 것이 없다"였고
+      catboost가 노트북 15 전용이던 시절에는 맞았다. <strong>이 블록이 그 근거를 깼다</strong> —
+      <code>cat_pooled</code>가 CLI 제출 경로에 올라왔고 테스트 스위트 자체가 catboost를 요구한다.
+      빼 두면 <code>AGENTS.md</code>가 정본으로 적은 검증 절차
+      (<code>pip install -r requirements-ci.txt</code> → <code>pytest -q</code>)가
+      <strong>초록인 채로</strong> 새 코드를 한 줄도 실행하지 않는다.
+      <br><br>
+      대가는 <code>graphviz</code>·<code>matplotlib</code>·<code>plotly</code>·<code>scipy</code>가
+      딸려 오는 것이고, <strong>기존 핀은 하나도 움직이지 않는다</strong>
+      (fresh resolve 30개 · 핀 불일치 <span class="num">0</span> 확인).
+      <strong>동의하지 않으면 한 줄 되돌리면 된다</strong> — 다른 변경과 커밋을 분리해 뒀다.
+    </div>
+    <div class="bad">
+      <strong>리뷰는 완주하지 못했다.</strong> 적대적 검증 단계가 세션 한도로 죽어
+      (20개 중 17개 실패) <strong>자동 판정 없이 지적 16건을 직접 채점했다.</strong>
+      위 여덟은 실측으로 확인해 반영했고, 나머지 여덟은 중복이거나
+      (<code>_build_run_config</code> 지적이 셋), 이 블록의 범위 밖이거나
+      (sidecar <code>environment</code> — 7절), 이미 반영된 것의 재진술이다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>7. 이 블록에서 하지 않은 것</h2>
+    <ul>
+      <li><strong>측정을 하지 않았다.</strong> 학습 0회. E1·E2·E3는 블록 3(노트북 22 · 96회 70~90분)</li>
+      <li><strong>S8을 내지 않았다.</strong> 배관이 싸졌지만 설계서 10 7.3절이 블록 5 뒤로 미뤘다 —
+      부호 예측 자격선 <code>Φ(d) ≥ 0.60</code>에 S8(<code>d = 0.14</code> · 0.556)이 미달이라
+      남는 값어치가 증폭 검정 하나인데 증폭은 이미 셋을 재서 셋 다 아니었다</li>
+      <li><strong><code>CATBOOST_PARAMS</code>를 튜닝하지 않았다</strong>(설계서 10 2.1절)</li>
+      <li>노트북 재실행 없음 — 커밋된 출력이 판정의 기록이다</li>
+    </ul>
+    <div class="warn">
+      <strong>구멍 하나를 의도적으로 열어 뒀다 — sidecar에 부스터 버전이 없다.</strong>
+      <code>registry.build_model_artifact()</code>의 <code>environment</code> 블록은
+      <code>python</code>·<code>numpy</code>·<code>pandas</code>·<code>scikit_learn</code> 넷만 적고
+      <strong>lightgbm도 catboost도 적지 않는다.</strong> 그래서 어느 CatBoost가 그 숫자를
+      만들었는지 artifact만으로는 복원할 수 없다.
+      <code>DEFAULT_PINS</code>에 넣은 핀은 <code>bootstrap()</code>을 부르는
+      <strong>노트북 경로만</strong> 덮으며 <code>train.py</code>는 그것을 부르지 않는다.
+      <br><br>
+      <strong>여기서 고치지 않은 것은 의도다.</strong> <code>environment</code>를 건드리면
+      metadata 바이트가 바뀌고 schema를 올려야 하며, 그러면 <strong>이 블록의 핵심 게이트
+      ("기본 실행이 바이트 단위로 같을 것")를 스스로 깬다.</strong> 기존 lightgbm TODO에
+      합쳐 대시보드에 남겼고, <strong>S8이 정확히 이 CLI 경로로 나오므로 그 전에 처리하는
+      것이 맞다.</strong>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>8. 미해결 — 최종 채점 파일</h2>
+    <div class="bad">
+      <strong>대회 사이트의 최종 채점은 여전히 S7이고 ledger는 S3다.</strong>
+      2026-08-07 사용자 판단대로 <strong>마지막 제출 이후 마감(2026-08-14 10:00 KST) 전에
+      한 번 되돌린다</strong>(설계서 10 11절). <strong>이 항목은 M5의 어떤 판정과도 무관하며</strong>
+      마지막 블록 체크리스트에 남아 있다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>9. 다음</h2>
+    <ul>
+      <li><strong>블록 3 — 노트북 22.</strong> 재현 게이트(조건 A: 통제군 아홉 fold가
+      노트북 16·19·20·21과 절대차 <code>0.0</code>) + E1·E2·E3 측정.
+      <strong>학습 96회 · 70~90분 · 로컬 22코어.</strong>
+      <code>ρ_e</code> 실측 보고와 성분 분해, 그리고 <strong>시각화</strong>(fold별 Δ 산점 ·
+      성분 분해 막대 · <code>ρ_e</code> 산점)가 측정 게이트다(설계서 10 9.2절)</li>
+      <li><strong>블록 4</strong> — 조건 A~F 채점과 설계서 10 실측 절.
+      <strong>4·5절을 결과를 보고 고치지 않는다</strong> — 실측은 새 절로만 덧붙인다</li>
+      <li><strong>블록 5(발표·SRP)가 마감에 걸린다.</strong></li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>

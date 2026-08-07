@@ -7,6 +7,7 @@ import hashlib
 from pathlib import Path
 import subprocess
 import sys
+from typing import NamedTuple
 
 if __package__ in {None, ""}:
   sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -22,7 +23,11 @@ from baram.calibration import fit_submission_calibration
 from baram.feature_config import DEFAULT_FEATURE_SET, FEATURE_SETS, resolve_feature_set
 from baram.feature_pipeline import build_train_features
 from baram.features.turbine_metadata import load_turbine_locations
+from baram.gbm import CATBOOST_RUN_PARAMS
 from baram.gbm import LIGHTGBM_PARAMS
+from baram.gbm import CatBoostPooledBundle
+from baram.gbm import PooledBundle
+from baram.gbm import make_catboost
 from baram.gbm import make_lightgbm
 from baram.gbm import train_pooled_bundle
 from baram.registry import (
@@ -39,10 +44,54 @@ from baram.reproducibility import BaselineRunConfig
 
 # 학습 가능한 모델. 기본값을 바꾸지 않는 것이 계약이다 — 기존 실행 명령이 조용히
 # 다른 모델을 학습하면 registry의 과거 행과 비교할 수 없다.
+#
+# **작업 모델과 CLI 기본값은 다른 값이다.** 저장소가 실제로 운영하는 조합은
+# `lgbm_pooled`이지만 CLI 기본값은 `rf` 그대로다. `cat_pooled`를 더하는 것도 이 튜플에
+# 항목을 하나 추가하는 것이지 기본값을 옮기는 것이 아니다 (설계서 10 9.1절).
 MODEL_TYPE_RF = "rf"
 MODEL_TYPE_LGBM_POOLED = "lgbm_pooled"
-MODEL_TYPES = (MODEL_TYPE_RF, MODEL_TYPE_LGBM_POOLED)
+MODEL_TYPE_CAT_POOLED = "cat_pooled"
+MODEL_TYPES = (MODEL_TYPE_RF, MODEL_TYPE_LGBM_POOLED, MODEL_TYPE_CAT_POOLED)
 DEFAULT_MODEL_TYPE = MODEL_TYPE_RF
+
+class PooledModelBuilder(NamedTuple):
+  """pooled 모델 하나를 짓는 데 필요한 것 전부.
+
+  `run_params`까지 여기 들어 있는 것이 요점이다. 이 항목이 빠져 있으면
+  `_build_run_config()`가 모델 이름을 다시 하나씩 비교하는 **두 번째 진리원**이 되고,
+  표에 항목만 추가한 사람은 그 갈래를 잊는다. 그때 pooled 모델이 `else`로 떨어져
+  RandomForest 하이퍼파라미터로 학습하면서 registry에는 그 RF 설정이 적히는데,
+  `--n-estimators`가 CLI에서 막혀 있으므로 **사용자가 눈치챌 단서가 없다.**
+  """
+
+  make_estimator: object
+  bundle_type: type
+  # 오류 메시지가 가리킬 고정 하이퍼파라미터 상수의 이름.
+  params_constant: str
+  # `BaselineRunConfig.model_params`에 실을 값.
+  run_params: dict
+
+
+# pooled 경로를 지나는 모델. **가드를 모델 이름으로 하나씩 나열하지 않고 이 표로 가르는
+# 이유**는 셋째 모델이 생길 때 한쪽만 고쳐질 자리를 없애기 위해서다. 보정 허용 여부,
+# `--n-estimators`·`--n-jobs` 거부, `model_params`, 팩토리와 bundle 클래스가 **전부 이
+# 표에서 파생된다.**
+#
+# 팩토리와 bundle 클래스가 한 항목에 묶여 있어야 registry의 `model_type`과 pickle 안의
+# 모델이 갈리지 않는다 — 둘을 따로 고르게 두면 `cat`으로 학습하고 `PooledBundle`로
+# 적는 조합이 만들어질 수 있다.
+#
+# `cat`이 `CATBOOST_PARAMS`가 아니라 `CATBOOST_RUN_PARAMS`를 싣는 것은 시드 키가 둘이
+# 되는 것을 막기 위해서다 (`gbm.CATBOOST_RUN_PARAMS` 주석).
+POOLED_MODEL_BUILDERS = {
+  MODEL_TYPE_LGBM_POOLED: PooledModelBuilder(
+    make_lightgbm, PooledBundle, "LIGHTGBM_PARAMS", LIGHTGBM_PARAMS
+  ),
+  MODEL_TYPE_CAT_POOLED: PooledModelBuilder(
+    make_catboost, CatBoostPooledBundle, "CATBOOST_PARAMS", CATBOOST_RUN_PARAMS
+  ),
+}
+POOLED_MODEL_TYPES = tuple(POOLED_MODEL_BUILDERS)
 
 # 적용 가능한 보정. 기본값이 `none`인 것도 같은 이유의 계약이다 — 보정은 예측값을
 # 실제로 옮기므로, 켜지 않은 실행이 조용히 켜지면 registry의 과거 행과 비교할 수 없다.
@@ -64,7 +113,7 @@ DEFAULT_CALIBRATION = CALIBRATION_NONE
 DEFAULT_BIAS_GRID = APPLIED_BIAS_GRID
 
 # RandomForest 전용 인자의 기본값. CLI 기본값을 None으로 두고 여기서 채우는 이유는
-# "사용자가 지정했는가"를 구분하기 위해서다 — lgbm_pooled는 하이퍼파라미터가 고정이라
+# "사용자가 지정했는가"를 구분하기 위해서다 — pooled 모델은 하이퍼파라미터가 고정이라
 # (노트북 15 Decision Box ㉔) 이 인자들을 받으면 조용히 무시하는 대신 실패시킨다.
 DEFAULT_N_ESTIMATORS = 120
 DEFAULT_N_JOBS = -1
@@ -103,7 +152,8 @@ def build_parser():
     default=DEFAULT_MODEL_TYPE,
     help=(
       f"학습할 모델 (기본값 {DEFAULT_MODEL_TYPE}). "
-      "lgbm_pooled는 설계서 04 M3의 pooled GBM이며 세 그룹을 한 모델로 학습합니다"
+      f"{'와 '.join(POOLED_MODEL_TYPES)}는 설계서 04 M3의 pooled GBM이며 "
+      "세 그룹을 한 모델로 학습합니다"
     ),
   )
   parser.add_argument(
@@ -113,7 +163,7 @@ def build_parser():
     help=(
       f"제출 예측에 적용할 보정 (기본값 {DEFAULT_CALIBRATION}). "
       f"bias_metric은 학습 창 내부 {DEFAULT_OOF_BLOCKS}블록 OOF에서만 fit하며 "
-      "lgbm_pooled에서만 지정할 수 있습니다"
+      f"pooled 모델({', '.join(POOLED_MODEL_TYPES)})에서만 지정할 수 있습니다"
     ),
   )
   parser.add_argument(
@@ -134,12 +184,12 @@ def build_parser():
   parser.add_argument(
     "--n-estimators",
     type=int,
-    help="RandomForest tree 개수 (기본값 120). lgbm_pooled에서는 지정할 수 없습니다",
+    help="RandomForest tree 개수 (기본값 120). pooled 모델에서는 지정할 수 없습니다",
   )
   parser.add_argument(
     "--n-jobs",
     type=int,
-    help="RandomForest n_jobs (기본값 -1). lgbm_pooled에서는 지정할 수 없습니다",
+    help="RandomForest n_jobs (기본값 -1). pooled 모델에서는 지정할 수 없습니다",
   )
   parser.add_argument("--split-name", help="local validation split 이름")
   parser.add_argument("--train-start-kst", help="local validation 학습 시작 시각")
@@ -155,9 +205,10 @@ def build_parser():
 def _require_model_options(parser, args):
   """모델 종류와 하이퍼파라미터 인자의 조합을 검사한다.
 
-  `lgbm_pooled`의 하이퍼파라미터는 `gbm.LIGHTGBM_PARAMS`에 고정돼 있다. fold 성적을
-  보고 조정하면 그 fold가 검증셋이 아니라 학습셋이 되기 때문이다(노트북 15 ㉔).
-  CLI에서 조용히 무시하면 사용자는 자기가 준 값이 반영됐다고 믿는다 — 그래서 막는다.
+  pooled 모델의 하이퍼파라미터는 `gbm.LIGHTGBM_PARAMS`·`gbm.CATBOOST_PARAMS`에 고정돼
+  있다. fold 성적을 보고 조정하면 그 fold가 검증셋이 아니라 학습셋이 되기 때문이다
+  (노트북 15 ㉔). CLI에서 조용히 무시하면 사용자는 자기가 준 값이 반영됐다고 믿는다 —
+  그래서 막는다. **앙상블을 이유로도 튜닝하지 않는다**(설계서 10 2.1절).
   """
   # 보정을 끈 실행에는 그리드가 없다. 조용히 무시하면 사용자는 자기가 준 값이 반영됐다고
   # 믿는다 — `--n-estimators`를 lgbm_pooled에서 막는 것과 같은 이유다.
@@ -166,13 +217,16 @@ def _require_model_options(parser, args):
       f"--bias-grid {args.bias_grid}는 --calibration {CALIBRATION_NONE}에서 쓸 수 없습니다. "
       f"보정을 끄면 적용할 그리드도 없습니다"
     )
-  if args.model_type != MODEL_TYPE_LGBM_POOLED:
+  if args.model_type not in POOLED_MODEL_BUILDERS:
     # 보정의 OOF 예측은 `gbm.run_window_pooled()`가 만든다. RandomForest 경로에 그
     # 절차가 없는데 인자만 받아 두면, 통과한 명령이 보정 없는 제출물을 내놓는다.
+    # **`cat_pooled`는 그 절차를 지나므로 여기서 거부되지 않는다** — 가드가 넓어진
+    # 것이지 사라진 것이 아니고, `rf`는 여전히 걸린다(설계서 10 9.1절).
     if args.calibration != CALIBRATION_NONE:
       parser.error(
-        f"--calibration {args.calibration}는 --model-type {MODEL_TYPE_LGBM_POOLED}에서만 "
-        f"쓸 수 있습니다 (받은 model-type: {args.model_type})"
+        f"--calibration {args.calibration}는 --model-type "
+        f"{', '.join(POOLED_MODEL_TYPES)}에서만 쓸 수 있습니다 "
+        f"(받은 model-type: {args.model_type})"
       )
     return
   supplied = [
@@ -182,7 +236,8 @@ def _require_model_options(parser, args):
   ]
   if supplied:
     parser.error(
-      f"{MODEL_TYPE_LGBM_POOLED}의 하이퍼파라미터는 gbm.LIGHTGBM_PARAMS에 고정돼 있습니다. "
+      f"{args.model_type}의 하이퍼파라미터는 "
+      f"gbm.{POOLED_MODEL_BUILDERS[args.model_type].params_constant}에 고정돼 있습니다. "
       f"지정할 수 없는 인자: {', '.join(supplied)}"
     )
 
@@ -270,11 +325,16 @@ def _build_run_config(args):
   `model_params`는 `config_sha256`에 들어가고 그 해시가 `run_id`에 들어간다. 그래서
   pooled 실행에 RandomForest 인자를 적어 두면 registry가 실제로 돌린 것과 다른 설정을
   가리키게 된다.
+
+  **모델 이름을 여기서 다시 비교하지 않는다.** `POOLED_MODEL_BUILDERS`에서 꺼내야
+  표에 항목을 추가한 사람이 이 갈래를 잊어도 pooled 모델이 RandomForest 기본값으로
+  떨어지지 않는다 (`PooledModelBuilder` docstring).
   """
-  if args.model_type == MODEL_TYPE_LGBM_POOLED:
+  builder = POOLED_MODEL_BUILDERS.get(args.model_type)
+  if builder is not None:
     # 고정 하이퍼파라미터를 그대로 싣는다. `effective_model_params()`가 `random_state`를
     # `--seed`로 덮으므로 seed만 CLI에서 움직인다.
-    model_params = dict(LIGHTGBM_PARAMS)
+    model_params = dict(builder.run_params)
   else:
     model_params = {
       "n_estimators": DEFAULT_N_ESTIMATORS if args.n_estimators is None else args.n_estimators,
@@ -366,9 +426,15 @@ def run_train(args):
   )
   config = _build_run_config(args)
   calibration_record = None
-  if args.model_type == MODEL_TYPE_LGBM_POOLED:
+  if args.model_type in POOLED_MODEL_BUILDERS:
+    # 팩토리와 bundle 클래스를 **한 곳에서 함께** 꺼낸다. 따로 고르면 `cat`으로 학습하고
+    # `PooledBundle`로 적는 조합이 만들어질 수 있다.
+    builder = POOLED_MODEL_BUILDERS[args.model_type]
+    make_model, bundle_type = builder.make_estimator, builder.bundle_type
     params = config.effective_model_params()
-    make_estimator = lambda: make_lightgbm(**params)
+    # `make_catboost()`도 `random_state`를 받는다 — 두 팩토리를 같은 인자로 부를 수
+    # 있어야 이 갈래가 모델 종류를 더 알 필요가 없다 (`gbm.make_catboost` docstring).
+    make_estimator = lambda: make_model(**params)
     # 보정을 먼저 fit한다. OOF 학습이 실패하면 모델 artifact를 만들기 전에 멈추는 편이
     # 낫다 — 저장된 뒤에 터지면 보정 없는 bundle이 registry에 남는다.
     calibration_record = _fit_submission_calibration_from_args(
@@ -385,6 +451,7 @@ def run_train(args):
       make_estimator=make_estimator,
       spatial_poolers=build.spatial_poolers,
       calibration=calibration_record,
+      bundle_type=bundle_type,
     )
   else:
     bundle = train_random_forest_baseline(

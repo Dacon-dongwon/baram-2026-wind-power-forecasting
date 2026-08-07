@@ -4,6 +4,7 @@
 estimator도 결정 트리로 갈아끼워 lightgbm/catboost 없이 pooled 경로 전체를 지난다.
 """
 
+import dataclasses
 import pickle
 
 import numpy as np
@@ -25,9 +26,11 @@ from baram.folds import TRAIN_WINDOWS
 from baram.folds import label_mask
 from baram.folds import weather_slice
 from baram.gbm import CATBOOST_PARAMS
+from baram.gbm import CATBOOST_RUN_PARAMS
 from baram.gbm import GROUP_ID_COLUMN
 from baram.gbm import GROUP_ID_VALUES
 from baram.gbm import LIGHTGBM_PARAMS
+from baram.gbm import CatBoostPooledBundle
 from baram.gbm import PooledBundle
 from baram.gbm import _shared_feature_columns
 from baram.gbm import _stack_group_rows
@@ -128,6 +131,39 @@ def testFixedHyperparametersCarryASeed():
   assert CATBOOST_PARAMS["random_seed"] == 42
 
 
+def testFixedHyperparametersArePinnedToTheirLiteralValues():
+  """**리터럴로 못 박는다.** 다른 상수를 기준으로 대조하면 자기참조라 항상 참이다.
+
+  설계서 10 2.1절이 고정한 것은 이 값들 자체이고, 9.1절 배관 게이트는
+  "`CATBOOST_PARAMS`는 기존 값 그대로 — 앙상블을 이유로 튜닝하지 않는다"이다.
+  파생 dict끼리 비교하는 검사는 **둘이 함께 바뀌면 통과**하므로 그 게이트를 지키지
+  못한다. fold 성적을 보고 값을 고치면 여기서 깨져야 한다.
+  """
+  assert LIGHTGBM_PARAMS == {
+    "n_estimators": 800,
+    "learning_rate": 0.03,
+    "num_leaves": 31,
+    "min_child_samples": 30,
+    "colsample_bytree": 0.5,
+    "subsample": 0.8,
+    "subsample_freq": 1,
+    "reg_lambda": 1.0,
+    "random_state": 42,
+    "n_jobs": -1,
+    "verbose": -1,
+  }
+  assert CATBOOST_PARAMS == {
+    "iterations": 1500,
+    "learning_rate": 0.03,
+    "depth": 6,
+    "l2_leaf_reg": 3.0,
+    "rsm": 0.5,
+    "random_seed": 42,
+    "verbose": 0,
+    "allow_writing_files": False,
+  }
+
+
 def testLightgbmFactoryAppliesDefaultsAndOverrides():
   lightgbm = pytest.importorskip("lightgbm")
   from baram.gbm import make_lightgbm
@@ -147,6 +183,49 @@ def testCatboostFactoryAppliesDefaultsAndOverrides():
   assert isinstance(model, catboost.CatBoostRegressor)
   assert model.get_params()["iterations"] == CATBOOST_PARAMS["iterations"]
   assert make_catboost(iterations=7).get_params()["iterations"] == 7
+
+
+def testCatboostFactoryMovesRandomStateOntoRandomSeed():
+  """**시드 인자 이름이 모델마다 다르다.** 두 이름이 함께 들어가면 CatBoost는 생성자를
+  통과시킨 뒤 `fit()`에서 터진다.
+
+  `BaselineRunConfig.effective_model_params()`는 모델 종류를 모른 채 `random_state`를
+  반드시 채우므로, 이 변환이 없으면 `--model-type cat_pooled` 실행이 보정 OOF를 한참
+  돌린 뒤에야 죽는다. 생성자만 보는 검사로는 잡히지 않으므로 **실제로 fit까지 시킨다.**
+  """
+  pytest.importorskip("catboost")
+  from baram.gbm import make_catboost
+
+  model = make_catboost(random_state=43)
+  assert model.get_params()["random_seed"] == 43
+  assert "random_state" not in model.get_params()
+
+  generator = np.random.default_rng(5)
+  frame = pd.DataFrame(generator.normal(size=(40, 3)), columns=["a", "b", "c"])
+  make_catboost(random_state=43, iterations=5).fit(frame, generator.uniform(size=40))
+
+
+def testCatboostFactoryRefusesBothSeedNames():
+  """어느 쪽을 이기게 해도 사용자는 자기가 준 값이 반영됐다고 믿는다.
+
+  **`importorskip`을 쓰지 않는다.** 인자 조합 판정은 순수 파이썬이고 `make_catboost()`가
+  그 검사를 import보다 앞에 두므로, catboost가 없는 환경에서도 이 계약은 지켜져야 한다.
+  """
+  from baram.gbm import make_catboost
+
+  with pytest.raises(ValueError, match="시드는 하나만"):
+    make_catboost(random_seed=1, random_state=2)
+
+
+def testCatboostRunParamsDropOnlyTheSeed():
+  """registry에 실리는 사본이다. 시드 키가 둘이면 `--seed`를 바꾼 실행에서 갈린다."""
+  assert "random_seed" not in CATBOOST_RUN_PARAMS
+  assert CATBOOST_RUN_PARAMS == {
+    key: value for key, value in CATBOOST_PARAMS.items() if key != "random_seed"
+  }
+  # 시드 말고는 하나도 빠지지 않아야 registry 행이 실제로 돌린 설정을 가리킨다.
+  assert CATBOOST_RUN_PARAMS["iterations"] == CATBOOST_PARAMS["iterations"]
+  assert CATBOOST_RUN_PARAMS["depth"] == CATBOOST_PARAMS["depth"]
 
 
 def testGroupIdValuesAreDistinctAndCoverEveryTarget():
@@ -560,3 +639,114 @@ def testPooledBundleDefaultsSpatialPoolersToEmptyMapping():
     trained_targets=(),
   )
   assert bundle.spatial_poolers == {}
+
+
+# --------------------------------------------------------------------------------------
+# cat_pooled 배관 — CatBoostPooledBundle (설계서 10 7.2절 블록 2)
+#
+# 클래스를 나눈 목적은 **registry에서 lgbm 실행과 cat 실행을 가르는 것** 하나다.
+# 그러므로 여기서 지켜야 할 것도 둘뿐이다 — (a) 계산이 조금도 달라지지 않을 것,
+# (b) 추론의 `isinstance` 분기를 그대로 지날 것.
+# --------------------------------------------------------------------------------------
+
+
+def testCatBoostBundleIsAPooledBundleSoInferenceKeepsOneBranch():
+  """상속이 배관이다. 끊기면 `inference._predict_with_bundle()`이 RandomForest 경로로
+  조용히 떨어지고, 그 사고는 제출 CSV가 나온 뒤에야 드러난다."""
+  assert issubclass(CatBoostPooledBundle, PooledBundle)
+
+
+def testCatBoostBundleAddsNoFieldsAtAll():
+  """"타입만 가른다"가 이 클래스의 존재 이유다. 필드를 하나라도 더하면 pickle 바이트가
+  달라져 `model_sha256`이 이전 세대와 대조되지 않는다."""
+  assert [(field.name, field.type) for field in dataclasses.fields(CatBoostPooledBundle)] == [
+    (field.name, field.type) for field in dataclasses.fields(PooledBundle)
+  ]
+
+
+def testBundleTypeChangesTheClassAndNothingElse(pooledEnv):
+  """`bundle_type`은 registry가 적을 이름만 정한다 — 학습은 `make_estimator`가 한다.
+
+  같은 estimator로 두 번 학습해 **예측이 비트 단위로 같은지** 본다. 갈리면 클래스를
+  나눈 것이 계산을 건드렸다는 뜻이고, 그러면 `cat_pooled` 배관이 `lgbm_pooled`의
+  기존 판정과 같은 경로 위에 있다고 말할 수 없다.
+  """
+  labels = makeLabels()
+  default, testMatrix = buildSubmissionPath(pooledEnv, labels)
+  tagged, _ = buildSubmissionPath(pooledEnv, labels, bundle_type=CatBoostPooledBundle)
+
+  assert type(default) is PooledBundle
+  assert type(tagged) is CatBoostPooledBundle
+  np.testing.assert_array_equal(
+    predict_pooled_bundle(tagged, testMatrix).to_numpy(),
+    predict_pooled_bundle(default, testMatrix).to_numpy(),
+  )
+  # registry가 읽는 필드도 그대로여야 한다 (`registry.build_model_artifact()`).
+  assert tagged.feature_columns == default.feature_columns
+  assert tagged.pooled_feature_columns == default.pooled_feature_columns
+  assert tagged.train_rows == default.train_rows
+  assert tagged.trained_targets == default.trained_targets
+
+
+def testCatBoostBundleSurvivesPickleWithItsClass(pooledEnv):
+  """제출은 학습과 추론이 다른 프로세스다. 클래스가 pickle을 건너오지 못하면
+  `model_type`이 가리키는 것과 실제로 로드되는 것이 갈린다."""
+  bundle, testMatrix = buildSubmissionPath(
+    pooledEnv, makeLabels(), bundle_type=CatBoostPooledBundle
+  )
+  restored = pickle.loads(pickle.dumps(bundle))
+
+  assert type(restored) is CatBoostPooledBundle
+  assert isinstance(restored, PooledBundle)
+  np.testing.assert_array_equal(
+    predict_pooled_bundle(restored, testMatrix).to_numpy(),
+    predict_pooled_bundle(bundle, testMatrix).to_numpy(),
+  )
+
+
+def testCatboostIsDeterministicInPredictionsButNotInPickleBytes():
+  """**재현의 정본은 예측이지 pickle이 아니다** — `cat_pooled`에서만 둘이 갈린다.
+
+  CatBoost는 직렬화 blob에 매 `fit()`마다 새 `model_guid`를 넣는다. 그래서 같은
+  데이터·같은 시드로 두 번 학습하면 `model_sha256`이 달라지는데, **모델은 같다.**
+  블록 3·4가 그 차이를 "무언가 바뀌었다"로 오독하지 않도록 성질을 값으로 고정한다.
+  `lgbm`은 두 값이 모두 안정적이라는 것을 대조군으로 함께 둔다.
+  """
+  pytest.importorskip("catboost")
+  from baram.gbm import make_catboost
+  from baram.gbm import make_lightgbm
+
+  generator = np.random.default_rng(11)
+  frame = pd.DataFrame(generator.normal(size=(120, 4)), columns=["a", "b", "c", "d"])
+  target = generator.uniform(0.1, 0.9, size=120)
+
+  def fitTwice(factory, **overrides):
+    blobs, predictions = [], []
+    for _ in range(2):
+      model = factory(**overrides)
+      model.fit(frame, target)
+      blobs.append(pickle.dumps(model))
+      predictions.append(model.predict(frame))
+    return blobs, predictions
+
+  catBlobs, catPredictions = fitTwice(make_catboost, iterations=30)
+  np.testing.assert_array_equal(catPredictions[0], catPredictions[1])
+  assert catBlobs[0] != catBlobs[1], "이 성질이 사라졌다면 위 docstring을 지워야 한다"
+  # 길이는 같다 — 다른 것은 GUID 문자열뿐이라 크기 비교로는 잡히지 않는다.
+  assert len(catBlobs[0]) == len(catBlobs[1])
+
+  lgbmBlobs, lgbmPredictions = fitTwice(make_lightgbm, n_estimators=30)
+  np.testing.assert_array_equal(lgbmPredictions[0], lgbmPredictions[1])
+  assert lgbmBlobs[0] == lgbmBlobs[1]
+
+
+def testTrainBundleRejectsABundleTypeThatInferenceWouldNotRecognize(pooledEnv):
+  """학습을 **시작하기 전에** 막아야 한다 — 통과시키면 몇 분을 버린 뒤 잘못된 경로로
+  예측한 제출물이 나온다."""
+
+  class NotAPooledBundle:
+    pass
+
+  for badType in (NotAPooledBundle, "PooledBundle"):
+    with pytest.raises(ValueError, match="bundle_type"):
+      buildSubmissionPath(pooledEnv, makeLabels(), bundle_type=badType)
