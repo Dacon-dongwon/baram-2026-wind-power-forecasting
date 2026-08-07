@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM M5 블록 3 — 노트북 22 작성 · 실행 전 검증 완료 · 실행은 로컬 이관</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; margin-bottom:18px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  pre { background:#0b0d11; border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; font-size:.85rem; }
+  .num { font-variant-numeric:tabular-nums; }
+  .ok { color:var(--done); }
+  .no { color:var(--bad); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>M5 블록 3 — 노트북 22를 짓고 <strong>실행 직전까지</strong> 검증했다</h1>
+  <div class="sub">2026-08-07 KST · M5 블록 3(설계서 10 7.2절) · 브랜치 <code>feature/dev-dongwon05253-fold-oof-ensemble-measurement</code> · 마감까지 <strong>6일 18시간</strong></div>
+
+  <div class="panel">
+    <h2>결론부터</h2>
+    <div class="decision">
+      <strong>노트북 22를 작성했다</strong> — 셀 33개(markdown 17 · code 16).
+      재현 게이트(조건 A) + E1·E2·E3 측정 + <code>ρ_e</code> 실측 + 성분 분해 + 그림 3장이
+      전부 들어 있고, <strong>사전 등록 상수는 설계서 10 4·5절을 그대로 옮긴 사본</strong>이다.
+    </div>
+    <div class="warn">
+      <strong>측정값은 아직 없다 — 학습 96회는 사용자가 로컬에서 돌린다.</strong>
+      에이전트 세션에서 <code>nbconvert --execute</code>로 시작했으나
+      <strong><code>nbconvert</code>가 셀 출력을 스트리밍하지 않아 진행이 보이지 않는다.</strong>
+      (중단 시점의 커널은 7분 만에 CPU <span class="num">9,010</span>초를 쓰고 있었다 —
+      22코어 학습이 정상 진행 중이었다는 뜻이다.) 진행이 보이는 편이 낫다는 판단으로
+      <strong>실행을 VS Code 로컬로 이관</strong>했고, 노트북은
+      <code>pending_execution.txt</code>에 <strong>실행 대기로 등록</strong>했다.
+    </div>
+    <div class="decision">
+      <strong>실행 전에 확인할 수 있는 것은 전부 확인했다 — 학습 0회로.</strong>
+      배관 셀(피처 550컬럼 · 프리셋 4종 sha256 · CatBoost 시드 정규화)과
+      <strong>대역 dry run(전 셀 통과)</strong>, 그리고 <strong>그림 3장 PNG를 열어 겹침 확인</strong>까지
+      마쳤다. 90분을 태운 뒤 오타를 만나는 경로를 먼저 막았다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>1. 무엇을 지었나</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>절</th><th>내용</th><th>학습</th></tr>
+      <tr><td>0·1</td><td>환경 점검(핀 5종 — <strong><code>catboost 1.2.10</code> 포함</strong>) · 부트스트랩 · 그림 규약</td><td>0</td></tr>
+      <tr><td>2</td><td>사전 등록 — 후보 셋 · 축소배수 식 · FICR 밴드 · 문턱 3종</td><td>0</td></tr>
+      <tr><td>3</td><td>배관 확인 — 550컬럼 · sha256 4종 · CatBoost 시드 인자 정규화</td><td><strong>0</strong></td></tr>
+      <tr><td>4</td><td>통제군 <code>lgbm s42</code> — outer 6 + inner OOF 18</td><td>24</td></tr>
+      <tr><td>5</td><td><strong>재현 게이트(조건 A)</strong> — 노트북 16·19·20·21 대조</td><td>0</td></tr>
+      <tr><td>6</td><td>나머지 구성원 — <code>lgbm s43·s44</code> · <code>cat s42</code></td><td>72</td></tr>
+      <tr><td>7</td><td>앙상블 조립 — 단순 평균 · E3 계층 항등식 확인</td><td><strong>0</strong></td></tr>
+      <tr><td>8</td><td>보정 fit 48회 — 후보마다 자기 OOF에서 <code>b</code></td><td><strong>0</strong></td></tr>
+      <tr><td>9</td><td><strong><code>ρ_e</code> 실측</strong> — 쌍 6종 · OOF(등록 입력)와 fold(참고)</td><td>0</td></tr>
+      <tr><td>10</td><td>fold 채점 — <code>total</code>·<code>1-NMAE</code>·<code>FICR</code> 분해 · 분해 항등식 · 민감도</td><td>0</td></tr>
+      <tr><td>11</td><td>조건 A~F 재료 + 반증 조건 5종 대조</td><td>0</td></tr>
+      <tr><td>12~14</td><td>그림 1(fold별 Δ 산점) · 2(성분 분해) · 3(<code>ρ_e</code>와 등록 곡선)</td><td>0</td></tr>
+      <tr><td>15·16</td><td>요약 · 다음 블록</td><td>0</td></tr>
+      <tr><th>합계</th><th></th><th><strong>96</strong></th></tr>
+    </table>
+    </div>
+    <div class="decision">
+      <strong>설계서 10의 금지 조항을 코드로 옮겼다.</strong>
+      가중치 fit 없음(단순 평균만) · <strong>합치고 보정</strong>(구성원별 보정 뒤 평균이 아니다) ·
+      후보 넷 이상 없음 · <code>σ_paired</code>·<code>σ_seed</code>·순위 문턱 재측정 없음 ·
+      하이퍼파라미터 조정 없음. <strong>E3는 평평한 가중이 아니라 계층 평균으로 구현</strong>하고
+      평평한 가중 <code>(1/6, 1/6, 1/6, 1/2)</code>과 같은 값인지 셀이 확인한다.
+    </div>
+    <div class="warn">
+      <strong>이 노트북은 판정하지 않는다.</strong> 조건 A~F의 <em>재료</em>만 표로 모으고
+      채점과 설계서 10 실측 절 작성은 <strong>블록 4</strong>다 —
+      측정과 판정을 한 셀에 섞지 않는다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>2. 실행 전에 확인한 것 — 학습 0회</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>확인</th><th>결과</th></tr>
+      <tr><td>환경 핀 5종(<code>numpy</code>·<code>pandas</code>·<code>scikit-learn</code>·<code>lightgbm</code>·<code>catboost</code>)</td><td class="ok">전부 일치 · 22코어</td></tr>
+      <tr><td>CatBoost GPU 장치 수 (설계서 10 3.2절 측정 ①)</td><td><strong>0</strong> — <code>CUDA driver version is insufficient</code>. CPU 경로가 유일하다</td></tr>
+      <tr><td>통제군 피처 컬럼 수</td><td class="ok"><strong>550</strong>(집계 310 · pooling 231 · spread 0) — 사전 등록과 일치</td></tr>
+      <tr><td>프리셋 4종 <code>resolved_sha256</code></td><td class="ok">4/4 불변 — S3·S4·S5 sidecar 재현의 전제가 살아 있다</td></tr>
+      <tr><td>CatBoost 시드 인자 정규화</td><td class="ok"><code>make_catboost(random_state=42)</code> → <code>random_seed=42</code> · <code>random_state</code> 미잔류 · <code>task_type=None</code>(CPU)</td></tr>
+      <tr><td>두 이름 동시 지정 거부</td><td class="ok"><code>ValueError</code> — 생성자에서 막힌다(<code>fit()</code>까지 가지 않는다)</td></tr>
+      <tr><td>학습 창 내부 OOF 분할 겹침 행</td><td class="ok"><strong>0</strong> — 설계서 06 2.2절</td></tr>
+      <tr><td>등록 예측 식이 설계서 10 4.2절 표를 재생산하는가</td><td class="ok">8칸 전부 일치 — 옮겨 적으면서 틀리지 않았다</td></tr>
+      <tr><td><strong>대역 dry run</strong> — <code>run_window_pooled</code>를 값싼 대역으로 갈아끼워 전 셀 실행</td><td class="ok"><strong>16/16 코드 셀 예외 없이 통과</strong></td></tr>
+      <tr><td>그림 3장 PNG 겹침 확인</td><td class="ok">3/3 — 범례는 축 밖, 주석·막대 겹침 없음</td></tr>
+    </table>
+    </div>
+    <div class="decision">
+      <strong><code>ρ_e</code> 상한이 값으로 확인됐다.</strong> 실효 문턱
+      <span class="num">0.005073</span>(순위 문턱 0.0036 + 조건 D 0.001473)을
+      <code>1-NMAE</code>만으로 넘으려면 <code>Δ(1-NMAE) &gt; 0.010146</code>이 필요하고,
+      그것은 <code>K=2</code>에서 <strong><code>ρ_e &lt; 0.6932</code></strong>다.
+      설계서 10 4.2절이 결과 이전에 쓴 <strong>"1-NMAE 경로만으로는 확정 채택이 불가능하다"</strong>가
+      노트북 안에서 재계산돼 나온다 — <strong>이 사이클이 실제로 재는 것은 <code>FICR</code>이다.</strong>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>3. dry run이 잡은 흠 셋 — 90분을 태우기 전에</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>#</th><th>흠</th><th>고친 방식</th></tr>
+      <tr><td>1</td><td>그림 1 y축 라벨의 <strong>U+2212(수학 빼기표)</strong>가 Malgun Gothic에 없어 <strong>□로 찍혔다</strong></td><td>ASCII 하이픈으로. <code>axes.unicode_minus=False</code>는 눈금만 덮고 <strong>내가 쓴 문자열은 덮지 않는다</strong></td></tr>
+      <tr><td>2</td><td>그림 1 오른쪽 패널의 평균값 주석이 <strong>점 구름과 겹쳤다</strong></td><td>앵커를 평균선에서 <strong>최대값 위</strong>로 옮겼다 — 노트북 19가 범례로 막대를 가린 것과 같은 종류의 흠이다</td></tr>
+      <tr><td>3</td><td>그림 3의 <strong>등록 예측 곡선이 세로 범위 계산에서 빠져 위에서 잘렸다</strong></td><td>곡선 값을 <code>padVertical</code> 풀에 포함. 결과 이전에 확정된 곡선이 잘려 보이면 대조가 성립하지 않는다</td></tr>
+    </table>
+    </div>
+    <div class="warn">
+      <strong>대역 dry run은 숫자를 검증하지 않는다.</strong> 예측을 가짜로 만들었으므로
+      재현 게이트는 당연히 실패하고(그 셀은 <code>raise</code>하지 않고 경고만 낸다),
+      확인한 것은 오직 <strong>모든 셀이 예외 없이 끝까지 도는가</strong>다.
+      <strong>판정에 쓰는 숫자는 사용자의 실제 실행에서만 나온다.</strong>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>4. CatBoost 비용 실측 — 설계서 10 3.3절 트리거 판정</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>창 <code>W_2022_2023</code> outer 1회</th><th>실측</th><th>설계서 추정</th></tr>
+      <tr><td><code>lgbm_pooled</code> s42</td><td class="num">19.0 s</td><td>19.1 s</td></tr>
+      <tr><td><code>lgbm_pooled</code> s43</td><td class="num">18.2 s</td><td>—</td></tr>
+      <tr><td><code>cat_pooled</code> s42</td><td class="num"><strong>74.8 s</strong></td><td>94 s (4.92배)</td></tr>
+      <tr><td>실측 배수</td><td class="num"><strong>3.94배</strong></td><td>4.92배</td></tr>
+    </table>
+    </div>
+    <div class="decision">
+      <strong>재평가 트리거 둘 다 발동하지 않는다 — 실행처는 로컬 22코어 그대로다.</strong>
+      트리거 2(<code>cat</code> fold 1회 <strong>180초</strong> 초과)는 74.8초로 여유가 크고,
+      트리거 1(노트북 <strong>3시간</strong> 초과)은 96회 추정 <strong>약 55~70분</strong>이라 걸리지 않는다.
+      설계서 추정보다 <strong>1.25배 빠르다</strong>(fold 창이 제출 창보다 짧다).
+    </div>
+    <div class="decision">
+      <strong>세 구성원의 예측이 실제로 다르다는 것도 이때 확인됐다</strong> —
+      같은 창에서 <code>lgbm s43</code>은 통제군과 최대 <span class="num">2,813.9 kWh</span>,
+      <code>cat s42</code>는 <span class="num">3,907.1 kWh</span> 벌어진다.
+      <strong>계열이 다른 쪽이 더 많이 벌어졌다</strong> — 설계서 10 3.1절이 CatBoost를 쓴 근거의
+      방향과 맞지만, <strong>이것은 최대 절대차이지 <code>ρ_e</code>가 아니다.</strong>
+      근거를 채점하는 것은 노트북 9절의 <code>ρ_e</code> 실측이다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>5. 실행 절차 — 사용자 로컬</h2>
+    <p><strong>VS Code에서 노트북을 열고 Run All</strong>이 권장 경로다(셀마다 진행이 보인다).
+    커널은 <code>base</code>(Python 3.12.13)이고 <strong>GPU를 쓰지 않는다.</strong></p>
+    <pre># 헤드리스로 돌릴 경우 (진행이 보이지 않는다 — 위 경로를 권장)
+cd c:\Users\kik32\workspace\Dacon\baram-2026-wind-power-forecasting
+$env:PYTHONIOENCODING="utf-8"
+python -m jupyter nbconvert --to notebook --execute --inplace `
+  --ExecutePreprocessor.timeout=10800 --ExecutePreprocessor.kernel_name=python3 `
+  notebooks/22_fold_oof_ensemble_lab.ipynb</pre>
+    <div class="warn">
+      <strong>실행 중에 저장소를 건드리지 말 것.</strong> 노트북 3절이 <code>git rev-parse HEAD</code>와
+      작업 트리 상태를 <strong>출력에 기록</strong>하며, 그것이 이 측정이 어느 코드에서 나왔는지의
+      유일한 기록이다.
+    </div>
+    <p><strong>실행이 끝나면 확인할 것</strong> — 노트북이 스스로 출력한다.</p>
+    <ul>
+      <li><strong>조건 A</strong>: <code>정밀 대조가 정확히 0인 항목 18/18</code> ·
+      <code>조건 A (절대차 정확히 0.0) : 통과</code>.
+      <strong>여기가 깨지면 아래 Δ를 판정에 쓰지 않는다</strong> — 바뀐 것은 앙상블이 아니라 배관이다</li>
+      <li><strong>분해 항등식</strong>: 최대 오차 <code>&lt; 1e-15</code></li>
+      <li><strong>학습 96회</strong>: <code>학습 횟수가 사전 등록과 다릅니다</code>가 뜨지 않을 것</li>
+      <li><strong>그림 3장</strong>: <code>reports/figures/nb22/</code>에 사본이 남는다(<code>.gitignore</code> 대상).
+      <strong>PNG를 열어 겹침을 확인</strong>하는 것이 설계서 10 9.2절의 게이트다</li>
+    </ul>
+  </div>
+
+  <div class="panel">
+    <h2>6. 검증</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>게이트</th><th>결과</th></tr>
+      <tr><td><code>pytest -q</code></td><td class="ok"><strong>510 passed</strong> — 기준선 그대로(코드 변경 0)</td></tr>
+      <tr><td><code>check_notebook_integrity.py</code></td><td class="ok"><strong>23개 통과</strong> · 실행 대기 <strong>1개</strong>(노트북 22, 사유 등록됨)</td></tr>
+      <tr><td>연속 코드 셀</td><td class="ok">0쌍 — markdown 17 · code 16 교대</td></tr>
+      <tr><td>error 출력 · 대체문자 · <code>???</code></td><td class="ok">전부 0</td></tr>
+      <tr><td>CI(GitHub Actions)</td><td class="no">돌지 않는다 — Actions가 flagged라 404. <strong>로컬이 유일한 게이트다</strong></td></tr>
+    </table>
+    </div>
+    <div class="warn">
+      <strong><code>src/</code>는 한 줄도 건드리지 않았다.</strong> 이 블록이 더한 것은
+      노트북 하나와 등록부 한 줄뿐이므로 <code>pytest</code>가 기준선에서 움직이지 않는 것이 정상이다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>7. 하지 않은 것</h2>
+    <ul>
+      <li><strong>판정 반입</strong> — 블록 4다. 설계서 10의 <strong>4·5절을 결과를 보고 고치지 않는다</strong></li>
+      <li><strong>가중치 fit</strong> · 후보 추가 · 하이퍼파라미터 재탐색 (설계서 10 8절)</li>
+      <li><strong>CatBoost GPU</strong> — <code>task_type</code>을 아예 넘기지 않는다. GPU 학습은 CPU와 다른 모델을 만들어 재현 게이트를 깬다</li>
+      <li><strong><code>σ_paired</code>·<code>σ_seed</code>·순위 문턱 재측정</strong> — <code>0.00211</code>·<code>0.001741</code>·<code>0.0036</code>을 쓴다</li>
+      <li><strong>노트북 16·19·20·21 재실행</strong> — 커밋된 출력이 판정의 기록이다</li>
+      <li><strong>S8 제출</strong> — 블록 5 뒤다(설계서 10 7.3절)</li>
+      <li><strong>sidecar <code>environment</code>에 부스터 버전 추가</strong> — metadata 바이트가 바뀌어 재현 게이트를 깬다. S8 전에 별도 블록으로</li>
+    </ul>
+  </div>
+
+  <div class="panel">
+    <h2>8. 미해결 — 최종 채점 파일</h2>
+    <div class="bad">
+      <strong>대회 사이트의 최종 채점은 여전히 S7이고 ledger는 S3다.</strong>
+      2026-08-07 사용자 판단대로 <strong>마지막 제출 이후 마감(2026-08-14 10:00 KST) 전에
+      한 번 되돌린다</strong>(설계서 10 11절). 이 항목은 M5의 어떤 판정과도 무관하며
+      마지막 블록 체크리스트에 남아 있다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>9. 다음</h2>
+    <ul>
+      <li><strong>사용자 로컬 실행</strong> — 노트북 22 Run All(약 55~70분). 끝나면
+      <code>pending_execution.txt</code>의 줄을 지우는 것이 "실행 완료" 신호다</li>
+      <li><strong>블록 3 마감</strong> — 실행 출력 반입 · 노트북 JSON 정규화(<code>indent=1</code> ·
+      <code>ensure_ascii=False</code> · <code>newline=""</code>, 왕복 바이트 동일 확인) · PNG 겹침 확인</li>
+      <li><strong>블록 4</strong> — 조건 A~F 채점과 설계서 10 실측 절.
+      <strong>근거가 틀렸으면 결말이 맞았어도 명시적으로 채점한다</strong></li>
+      <li><strong>블록 5(발표·SRP)가 마감에 걸린다.</strong></li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
