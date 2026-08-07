@@ -13,7 +13,8 @@
 | [06-preprocessing-guardrails.md](06-preprocessing-guardrails.md) | 전처리 허용 범위와 금지 항목, fit 경계 규칙, 과적합 위험 평가, 용어 사용 규범, 자가 점검 체크리스트 · v1.10 Public 실측 4점·기울기 미확정, 6.1절 규칙 원문 용어 대응표 |
 | [07-calibration-grid-rejudgment.md](07-calibration-grid-rejudgment.md) | 보정 그리드 확장(±0.060 → ±0.120) fold 재판정 설계(M9) · 노트북 19 측정 설계, 채택 조건 A~E 사전 등록, 제출 방침, 정산 규칙 용어 정합 · **완료 — `narrow` 유지(12절)** |
 | [08-physical-spatial-features.md](08-physical-spatial-features.md) | P1 물리·공간 피처 fold 판정 설계(M4) · arm 3종(전단·hub / 밀도·풍력밀도 / source spread), 노트북 20 측정 설계, 채택 조건 A~F 사전 등록, 현장 실측(터빈 제원·두 source의 지면 고도 차·전단지수·밀도), 구현 위험 · **완료 — 세 arm 전부 기각, 통제군 550 피처 유지(6절)** |
-| [09-transfer-rate-submissions.md](09-transfer-rate-submissions.md) | 전이율 측정 제출 사전 등록(M10) · S5~S8이 재는 것은 후보가 아니라 **로컬 fold Δ가 2025로 얼마나 옮겨오는가**. 증폭 판정선·잡음 척도를 결과 이전에 고정, 넷 다 **최종 채점 후보 아님**(최종은 S3 유지) · **진행 중 — 블록 1(S5)** |
+| [09-transfer-rate-submissions.md](09-transfer-rate-submissions.md) | 전이율 측정 제출 사전 등록(M10) · S5~S8이 재는 것은 후보가 아니라 **로컬 fold Δ가 2025로 얼마나 옮겨오는가**. 증폭 판정선·잡음 척도를 결과 이전에 고정, 넷 다 **최종 채점 후보 아님**(최종은 S3 유지) · **사이클 종합 완료 — S5·S6·S7 셋 다 증폭 아님. "로컬에서 작은 것은 2025에서도 작다"(16.5절). S8은 미제출** |
+| [10-fold-oof-ensemble.md](10-fold-oof-ensemble.md) | fold OOF 앙상블 사전 등록(M5) · 후보 E1(시드 평균) · E2(모델 평균) · E3(계층 평균), 단순 평균만 쓰고 가중치를 fit하지 않는다, 채택 조건 A~F와 반증 조건 사전 등록, **CatBoost 채택 + 실행처는 로컬**(측정 근거 3.2절) · **사전 등록 완료 — 측정 대기(블록 2)** |
 
 ## 작성 전제
 
