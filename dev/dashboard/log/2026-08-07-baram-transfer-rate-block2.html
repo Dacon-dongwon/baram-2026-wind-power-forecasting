@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>BARAM 전이율 측정 블록 2 — S5 실측 · P1d 분모 · S6·S7 (M10)</title>
+<title>BARAM 전이율 측정 블록 2 — P1d 분모 · S5~S7 실측 · 사이클 종합 (M10)</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
   * { box-sizing:border-box; }
@@ -246,7 +246,55 @@
   </div>
 
   <div class="panel">
-    <h2>9. 다음</h2>
+    <h2>10. S6·S7 Public 실측 (2026-08-07 11:44~11:45 KST) — 셋 다 증폭 아님</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>제출</th><th>Δlocal</th><th>ΔPublic</th><th>|ΔP|/σ</th><th>증폭선</th><th>ρ</th><th>부호</th><th>판정</th></tr>
+      <tr><td>S5</td><td class="num">−0.001493</td><td class="num">−0.0025134</td><td class="num">1.191</td><td class="num">0.00448</td><td class="num">+1.683</td><td class="ok">일치</td><td class="ok">증폭 아님</td></tr>
+      <tr><td>S6</td><td class="num">−0.000692</td><td class="num">−0.0027563</td><td class="num">1.306</td><td class="num">0.00422</td><td class="num">+3.983</td><td class="ok">일치</td><td class="ok">증폭 아님</td></tr>
+      <tr><td>S7</td><td class="num">−0.000104</td><td class="num"><strong>+0.0001978</strong></td><td class="num"><strong>0.094</strong></td><td class="num">0.00422</td><td class="num">−1.902</td><td class="no">불일치</td><td class="ok">증폭 아님</td></tr>
+    </table>
+    </div>
+    <div class="bad">
+      <strong>S7이 Public에서 S3를 이겼다 — 그리고 최종 채점이 S7로 자동 이동했다.</strong>
+      설계서 09 5.1절이 결과 이전에 경고한 그 상황이다. <strong>사람이 S3로 되돌려야 한다.</strong>
+      되돌리지 않으면 이 사이클은 측정이 아니라 <strong>리더보드로 최종 제출을 고른 것</strong>이 된다.
+      <br><br>
+      ledger <code>최종 채점 선택</code>은 <strong>S3</strong>(True는 S3 하나)이고 대회 사이트는 <strong>S7</strong>이다 — 지금 어긋나 있다.
+    </div>
+    <div class="warn">
+      <strong>S7의 승리는 증거가 아니다.</strong> <code>ΔPublic = +0.0001978</code>은
+      <strong>0.094 σ_paired</strong>이고 증폭선의 <strong>4.7%</strong>다.
+      <br><br>
+      증명은 이 사이클 안에 있다 — <strong>S6와 S7은 로컬에서 둘 다 통제군과 구분되지 않는데</strong>
+      (<code>0.33σ</code> · <code>0.05σ</code>) <strong>Public에서 둘은 1.40σ 떨어져 앉았다</strong>(0.0029541).
+      로컬에서 똑같이 "차이 없음"인 둘이 Public에서 1.4σ 벌어졌다는 것은, 이 크기의 Public 격차가
+      <strong>어느 쪽이 나은지 말해 주지 않는다</strong>는 직접 증명이다. Public은 2025의 40% 표본이고
+      최종 채점은 나머지 60%다.
+    </div>
+    <div class="decision">
+      <strong>S7의 부호 불일치는 묶음 검정에 들어가지 않는다 — 결과 이전에 뺐다.</strong>
+      13.5절 커밋 <code>d6b1f3f</code>는 <strong>11:35:39</strong>, S7 제출은 <strong>11:45:17</strong>로
+      <strong>9분 38초 앞선다</strong>. 근거도 결과와 무관했다(<code>|Δlocal| = 0.049σ</code>라 부호가
+      예측이 되지 못한다). 사후 구제가 아니다. 묶음 부호 검정은 현재 <strong>2/2 일치</strong>(S5·S6)이고 S8이 남았다.
+    </div>
+    <h2>이 사이클이 실제로 답한 것</h2>
+    <p>설계서 09 3.2절이 등록한 두 갈래 중 <strong>둘째 갈래</strong>가 나왔다 —
+    <em>"네 제출이 전부 잡음 안에 머무르면 그것도 정보다. 로컬에서 작은 것은 2025에서도 작다.
+    M5는 fold Δ가 문턱을 못 넘는 후보를 안심하고 버려도 된다."</em></p>
+    <ul>
+      <li><strong>M9·M4가 기각에 쓴 척도는 2025 위에서 뒤집히지 않았다.</strong> 1.2절이 지목한 구멍
+      ("기각된 후보의 전이는 한 번도 관측된 적이 없다")이 셋 메워졌고 셋 다 증폭이 없다.</li>
+      <li><strong>M5는 fold Δ가 문턱을 못 넘는 후보를 버려도 된다.</strong> 블록 2의 가법성 결과와 함께
+      M5 설계에 들어간다.</li>
+      <li><strong>ρ는 분모가 줄수록 발산한다</strong>(1.226 → 0.781 → 1.683 → 3.983 → −1.902).
+      <code>|Δlocal|</code>이 잡음 이하인 구간에서 ρ는 척도가 아니며, 3.2절이 ρ가 아니라
+      <strong>절대 크기 밴드</strong>를 판정선으로 고정한 것이 옳았다.</li>
+    </ul>
+  </div>
+
+  <div class="panel">
+    <h2>11. 다음</h2>
     <ul>
       <li><strong>사용자</strong> — S6·S7을 올리고, 올린 <em>직후</em> 최종 채점을 <strong>S3로 되돌린다.</strong>
       Public 점수·<code>submission_id</code>·제출 시각을 회수하면 다음 세션이 ledger와 설계서 09에 반입한다.</li>
