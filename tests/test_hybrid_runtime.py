@@ -117,6 +117,16 @@ def test_DEFAULT_PINS는_노트북_실측_환경을_가리킨다():
   assert DEFAULT_PINS["lightgbm"] == "4.7.0"
 
 
+def test_DEFAULT_PINS는_학습에_쓰는_모든_부스터를_덮는다():
+  """**M5가 catboost를 넣었다**(설계서 10 9.1절).
+
+  `cat_pooled`가 앙상블 구성원이 된 순간부터 CatBoost 버전이 수치를 좌우하는데,
+  이 목록에 없으면 버전이 바뀌어도 재현 게이트가 예외 없이 조용히 통과했다.
+  """
+  assert DEFAULT_PINS["catboost"] == "1.2.10"
+  assert set(DEFAULT_PINS) >= {"numpy", "pandas", "scikit-learn", "lightgbm", "catboost"}
+
+
 def test_assertNoRawColumns는_격자_원본이_섞이면_막는다():
   """이 검사가 통과시키면 원자료가 Colab으로 딸려 나간다 — 전략의 마지막 문이다."""
   allowed = {"ldaps_ws_mean", "kpx_group_1"}

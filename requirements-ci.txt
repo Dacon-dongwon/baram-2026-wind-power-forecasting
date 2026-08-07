@@ -2,9 +2,21 @@ numpy==1.26.4
 pandas==2.2.2
 scikit-learn==1.5.1
 lightgbm==4.7.0
-# catboost는 CI에 넣지 않는다. graphviz·matplotlib·plotly를 함께 끌고 오는데
-# CI는 노트북을 실행하지 않아 얻는 것이 없다. 노트북 15를 로컬에서 돌리려면
-# `python -m pip install catboost==1.2.10`으로 따로 설치한다.
+# catboost를 넣는다 (M5 블록 2). 종전 근거는 "CI는 노트북을 실행하지 않아 얻는 것이
+# 없다"였고 catboost가 노트북 15 전용이던 시절에는 맞았다. **그 근거가 더는 성립하지
+# 않는다** — `--model-type cat_pooled`가 `train.py`/`inference.py` 제출 경로에 올라왔고,
+# 테스트 스위트 자체가 catboost를 필요로 한다.
+#
+# 빼 두면 `pytest -q`가 **초록인 채로** cat_pooled 배관을 한 줄도 실행하지 않는다
+# (실측: 차단 시 7개 skip — 팩토리 2 · CLI 학습·추론·보정·시드 4 · 결정성 1).
+# `make_catboost`의 시드 이관이 깨져도, bundle 클래스를 바꿔치기해도, 넓힌
+# `--calibration` 가드 뒤 OOF가 깨져도 잡히지 않는다. Actions가 flagged라 로컬이
+# 유일한 게이트인데 그 게이트가 선택적 의존성 하나에 매달리는 것은
+# "조용히 무시하는 것보다 실패시키는 것이 낫다"와 정면으로 어긋난다.
+#
+# graphviz·matplotlib·plotly·scipy를 함께 끌고 오는 것은 그대로다. 대신 기존 핀은
+# 하나도 움직이지 않는다 (fresh resolve 30개 · 핀 불일치 0).
+catboost==1.2.10
 pytest==8.3.3
 PyYAML==6.0.3
 openpyxl==3.1.5

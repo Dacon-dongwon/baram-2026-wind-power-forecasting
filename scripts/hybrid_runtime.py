@@ -36,11 +36,18 @@ import sys
 # 노트북 16·17·19가 실제로 돈 환경이다. `requirements-ci.txt`의 핀(pandas 2.2.2·
 # scikit-learn 1.5.1)과 갈려 있는데, 재현 게이트는 이쪽 실측값을 기준으로 걸려 있다.
 # 둘을 맞추는 것은 남은 숙제이고, 이 모듈은 재현이 목적이므로 실측 쪽을 따른다.
+#
+# **`catboost`는 M5(설계서 10 9.1절)가 추가했다.** `cat_pooled`가 앙상블 구성원이 된
+# 순간부터 CatBoost 버전이 수치를 좌우하는데, 이 목록에 없으면 버전이 바뀌어도 재현
+# 게이트가 **예외 없이 조용히** 통과했다. `requirements-ci.txt`에는 여전히 없고
+# (CI는 노트북을 실행하지 않는다) 로컬에서 `pip install catboost==1.2.10`으로 넣는다 —
+# 그 환경에서 `bootstrap()`은 `ok=False`와 함께 그 설치 명령을 안내한다.
 DEFAULT_PINS = {
   "numpy": "1.26.4",
   "pandas": "3.0.3",
   "scikit-learn": "1.9.0",
   "lightgbm": "4.7.0",
+  "catboost": "1.2.10",
 }
 
 # 배포판 이름과 import 이름이 다른 것들. 판정은 오른쪽(import 이름)으로 한다.
