@@ -92,6 +92,12 @@ def _predict_with_bundle(bundle, inference_matrix):
 
   **모델 종류를 CLI 인자로 받지 않는다.** metadata에 적힌 것과 pickle에 담긴 것이
   갈릴 수 있는 자리를 만들지 않기 위해서다 — 무엇으로 예측할지는 bundle 자신이 안다.
+
+  `CatBoostPooledBundle`은 `PooledBundle`의 하위 클래스이므로 **여기에 갈래를 더하지
+  않는다.** `predict_pooled_bundle()`이 두 bundle에 대해 글자 그대로 같은 계산이라,
+  갈래를 나누면 같아야 할 둘이 갈라질 자리만 생긴다. `train_pooled_bundle()`은
+  `PooledBundle`의 하위 클래스가 아닌 `bundle_type`을 거부해서 pooled bundle이 이
+  `isinstance`를 빠져나가 RandomForest 경로로 떨어지는 것을 학습 시점에 막는다.
   """
   if isinstance(bundle, PooledBundle):
     return predict_pooled_bundle(bundle, inference_matrix)

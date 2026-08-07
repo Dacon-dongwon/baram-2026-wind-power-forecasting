@@ -13,7 +13,15 @@ from baram.inference import main as inferenceMain
 from baram.inference import _validate_output_paths as validateInferenceOutputPaths
 from baram.inference import write_submission_after_validation
 from baram.metrics import CAPACITY_KWH
+from baram.gbm import CatBoostPooledBundle
+from baram.train import DEFAULT_MODEL_TYPE
+from baram.train import MODEL_TYPES
+from baram.train import POOLED_MODEL_BUILDERS
+from baram.train import POOLED_MODEL_TYPES
+from baram.train import PooledModelBuilder
+from baram.train import build_parser as buildParser
 from baram.train import main as trainMain
+from baram.train import _build_run_config as buildRunConfig
 from baram.train import _validate_output_paths as validateTrainOutputPaths
 from baram.validation import EXPECTED_SUBMISSION_ROWS
 
@@ -330,11 +338,123 @@ def testPooledInferenceWritesValidatedSubmissionFromTheSameBundle(tmp_path):
 
 
 def testPooledRefusesRandomForestHyperparameterArguments():
-  """조용히 무시하면 사용자는 자기가 준 값이 반영됐다고 믿는다."""
-  for argument in (["--n-estimators", "4"], ["--n-jobs", "1"]):
-    with pytest.raises(SystemExit) as excinfo:
-      trainMain(["--model-type", "lgbm_pooled", *argument])
-    assert excinfo.value.code == 2
+  """조용히 무시하면 사용자는 자기가 준 값이 반영됐다고 믿는다.
+
+  **두 pooled 모델을 함께 돈다.** `cat_pooled`를 더하면서 가드가 한쪽에만 남으면
+  "앙상블을 이유로 하이퍼파라미터를 튜닝하지 않는다"(설계서 10 2.1절)가 CatBoost
+  쪽에서만 뚫린다.
+  """
+  for modelType in POOLED_MODEL_TYPES:
+    for argument in (["--n-estimators", "4"], ["--n-jobs", "1"]):
+      with pytest.raises(SystemExit) as excinfo:
+        trainMain(["--model-type", modelType, *argument])
+      assert excinfo.value.code == 2
+
+
+def testModelTypesGainCatPooledWithoutMovingTheDefault():
+  """`cat_pooled`를 더하는 것은 튜플에 항목을 하나 넣는 것이지 기본값을 옮기는 것이
+  아니다 (설계서 10 9.1절). 기본값이 움직이면 인자 없는 기존 실행이 조용히 다른 모델을
+  학습한다."""
+  assert DEFAULT_MODEL_TYPE == "rf"
+  assert MODEL_TYPES == ("rf", "lgbm_pooled", "cat_pooled")
+  assert POOLED_MODEL_TYPES == ("lgbm_pooled", "cat_pooled")
+
+
+def testEveryPooledModelDrawsItsParamsFromTheBuilderTable():
+  """**표가 단일 출처라는 주장을 값으로 지킨다.**
+
+  `_build_run_config()`가 모델 이름을 다시 비교하면, 표에 항목만 추가한 사람은 그
+  갈래를 잊는다. 그때 pooled 모델이 `else`로 떨어져 RandomForest 하이퍼파라미터로
+  학습하면서 registry에는 그 RF 설정이 적히고, `--n-estimators`가 CLI에서 막혀 있으므로
+  **사용자가 눈치챌 단서가 없다.** 그래서 실재하지 않는 셋째 모델을 표에 끼워 넣어
+  갈래가 따라오는지 직접 확인한다.
+  """
+  randomForestParams = buildRunConfig(
+    buildParser().parse_args(["--model-type", "rf"])
+  ).effective_model_params()
+  assert randomForestParams == {"n_estimators": 120, "n_jobs": -1, "random_state": 42}
+
+  for modelType, builder in POOLED_MODEL_BUILDERS.items():
+    args = buildParser().parse_args(["--model-type", modelType])
+    params = buildRunConfig(args).effective_model_params()
+    assert params == {**builder.run_params, "random_state": 42}
+    assert params != randomForestParams, f"{modelType}가 RandomForest 기본값으로 떨어졌다"
+
+  sentinel = PooledModelBuilder(object(), CatBoostPooledBundle, "SENTINEL_PARAMS", {"depth": 99})
+  POOLED_MODEL_BUILDERS["sentinel_pooled"] = sentinel
+  try:
+    args = buildParser().parse_args([])
+    args.model_type = "sentinel_pooled"
+    assert buildRunConfig(args).effective_model_params() == {"depth": 99, "random_state": 42}
+  finally:
+    del POOLED_MODEL_BUILDERS["sentinel_pooled"]
+
+
+def testSeedReachesBothTheRecordAndTheEstimator(tmp_path):
+  """`--seed`가 기본값 42라 `random_state == 42`는 시드가 소실돼도 성립한다. 기본값이
+  아닌 시드로 재야 배관이 실제로 잇는지 알 수 있다.
+
+  **블록 3의 E1은 축이 시드 하나다**(seed 42·43·44 평균). 배관 어딘가에서 시드가
+  소실되면 세 구성원이 전부 같은 모델이 되어 `Δ(E1) = 0`이 나오고, 노트북 22는 그것을
+  "시드 평균이 무력하다"는 **측정 결과로 읽는다.** 사전 등록된 가설이 배관 버그로
+  반증되는 사고라 여기서 막는다.
+  """
+  pytest.importorskip("catboost")
+  from baram.gbm import make_catboost
+  from baram.gbm import make_lightgbm
+
+  paths = createRegisteredModelFiles(
+    tmp_path, modelType="cat_pooled", extraArgs=("--seed", "43")
+  )
+  metadata = json.loads(paths["metadata"].read_bytes().decode("utf-8"))
+  assert metadata["seed"] == 43
+  assert metadata["config"]["model_params"]["random_state"] == 43
+  assert "random_seed" not in metadata["config"]["model_params"]
+
+  # 그리고 그 기록이 estimator까지 도달한다 — 두 팩토리 모두 `random_state`로 받는다.
+  assert make_catboost(**metadata["config"]["model_params"]).get_params()["random_seed"] == 43
+  assert make_lightgbm(random_state=43).get_params()["random_state"] == 43
+
+
+def testCatPooledTrainRunRecordsCatBoostBundleWithFixedHyperparameters(tmp_path):
+  """registry가 `lgbm` 실행과 `cat` 실행을 구분할 수 있어야 앙상블 구성원을 되짚는다."""
+  pytest.importorskip("catboost")
+  from baram.gbm import CATBOOST_PARAMS
+
+  paths = createRegisteredModelFiles(tmp_path, modelType="cat_pooled")
+  metadata = json.loads(paths["metadata"].read_bytes().decode("utf-8"))
+  registry = pd.read_csv(paths["registry"], encoding="utf-8-sig")
+  modelParams = metadata["config"]["model_params"]
+
+  assert paths["status"] == 0
+  assert metadata["model"]["model_type"] == "CatBoostPooledBundle"
+  assert registry.iloc[0]["model_type"] == "CatBoostPooledBundle"
+  assert set(metadata["model"]["target_model_types"].values()) == {"CatBoostRegressor"}
+  # 고정 하이퍼파라미터가 그대로 실려야 registry 행이 실제로 돌린 설정을 가리킨다.
+  assert modelParams["iterations"] == CATBOOST_PARAMS["iterations"]
+  assert modelParams["depth"] == CATBOOST_PARAMS["depth"]
+  # **시드 키는 하나뿐이어야 한다.** 둘이면 `--seed`를 바꾼 실행에서 기록이 갈리고,
+  # registry가 실제로 학습한 시드와 다른 값을 가리킨다.
+  assert modelParams["random_state"] == 42
+  assert "random_seed" not in modelParams
+  # pooled는 모델이 하나지만 metadata는 target별 학습 행 수를 그대로 적어야 한다.
+  assert metadata["model"]["target_train_rows"]["kpx_group_1"] == 5
+  assert metadata["model"]["target_train_rows"]["kpx_group_3"] == 3
+
+
+def testCatPooledInferencePredictsThroughTheSharedPooledBranch(tmp_path):
+  """`CatBoostPooledBundle`은 `PooledBundle`의 하위 클래스라 추론에 갈래를 더하지 않았다.
+  그 상속이 끊기면 여기서 RandomForest 경로로 떨어져 컬럼 대조에서 터진다."""
+  pytest.importorskip("catboost")
+  paths = createRegisteredModelFiles(tmp_path, modelType="cat_pooled")
+  inputs = makeInferenceInputs(tmp_path)
+  submission = runPooledInference(tmp_path, paths, inputs, "submission_cat.csv")
+
+  registry = pd.read_csv(paths["registry"], encoding="utf-8-sig")
+  assert registry.iloc[0]["status"] == "submission_validated"
+  assert len(submission) == EXPECTED_SUBMISSION_ROWS
+  for target, capacity in CAPACITY_KWH.items():
+    assert submission[target].between(0, capacity).all()
 
 
 def runPooledInference(tmp_path, paths, inputs, submissionName):
@@ -355,16 +475,18 @@ def runPooledInference(tmp_path, paths, inputs, submissionName):
   return pd.read_csv(submissionPath, encoding="utf-8-sig")
 
 
-def createCalibratedModelFiles(tmp_path, *, calibration="bias_metric", biasGrid=None):
+def createCalibratedModelFiles(
+  tmp_path, *, calibration="bias_metric", biasGrid=None, modelType="lgbm_pooled"
+):
   suffix = calibration if biasGrid is None else f"{calibration}_{biasGrid}"
-  root = tmp_path / f"calibration_{suffix}"
+  root = tmp_path / f"calibration_{modelType}_{suffix}"
   root.mkdir()
   extraArgs = ("--calibration", calibration)
   if biasGrid is not None:
     extraArgs += ("--bias-grid", biasGrid)
   return createRegisteredModelFiles(
     root,
-    modelType="lgbm_pooled",
+    modelType=modelType,
     labels=makeCalibrationLabels(),
     extraArgs=extraArgs,
   )
@@ -514,16 +636,59 @@ def testBiasGridRejectsCombinationsThatCannotApplyIt():
 
 
 def testCalibrationRequiresThePooledModel():
-  """RandomForest 경로에는 OOF 예측을 만드는 절차가 없다. 통과시키면 보정 없는 제출물이 나온다."""
+  """RandomForest 경로에는 OOF 예측을 만드는 절차가 없다. 통과시키면 보정 없는 제출물이 나온다.
+
+  **M5가 이 가드를 `cat_pooled`까지 넓혔다**(설계서 10 9.1절). 넓힌 것이지 없앤 것이
+  아니라는 것 — 즉 `rf`가 여전히 거부된다는 것 — 이 이 테스트의 요점이다.
+  """
+  # 기본값이 rf이므로 --model-type 없는 실행도 거부돼야 한다.
   with pytest.raises(SystemExit) as excinfo:
     trainMain(["--calibration", "bias_metric"])
   assert excinfo.value.code == 2
   with pytest.raises(SystemExit) as excinfo:
     trainMain(["--model-type", "rf", "--calibration", "bias_metric"])
   assert excinfo.value.code == 2
-  # 기본값(none)은 두 모델에서 모두 통과한다.
+  # 그리고 pooled 모델은 둘 다 통과한다.
+  for modelType in POOLED_MODEL_TYPES:
+    assert trainMain(["--model-type", modelType, "--calibration", "bias_metric"]) == 0
+    assert trainMain(["--model-type", modelType, "--calibration", "none"]) == 0
+  # 기본값(none)은 어느 모델에서도 통과한다.
   assert trainMain(["--model-type", "rf"]) == 0
-  assert trainMain(["--model-type", "lgbm_pooled", "--calibration", "none"]) == 0
+
+
+def testCatPooledCalibrationActuallyRunsThePathTheWidenedGuardOpened(tmp_path):
+  """가드를 넓혔으면 그 뒤 경로가 **실제로 도는지**까지 봐야 한다.
+
+  argparse만 통과시키고 OOF 배관이 깨져 있으면, 통과한 명령이 보정 없는(또는 터지는)
+  제출물을 내놓는다. `lgbm_pooled`가 지나던 절차를 `cat_pooled`도 그대로 지나는지
+  metadata와 예측값 양쪽에서 확인한다.
+  """
+  pytest.importorskip("catboost")
+  inputs = makeInferenceInputs(tmp_path)
+  plainPaths = createCalibratedModelFiles(tmp_path, calibration="none", modelType="cat_pooled")
+  calibratedPaths = createCalibratedModelFiles(tmp_path, modelType="cat_pooled")
+  metadata = json.loads(calibratedPaths["metadata"].read_bytes().decode("utf-8"))
+  fit = metadata["model"]["calibration"]["fit"]
+
+  # `lgbm_pooled`와 같은 절차·같은 두 그리드다. 바뀐 것은 estimator 하나뿐이다.
+  assert metadata["model"]["model_type"] == "CatBoostPooledBundle"
+  assert fit["procedure"] == "inner_oof_blocks"
+  assert set(fit["grids"]) == {"narrow", "wide"}
+  assert fit["applied_grid"] == APPLIED_BIAS_GRID
+  # 길이를 먼저 건다. 빈 리스트면 아래 all(...)이 무조건 참이라 아무것도 주장하지 않는다.
+  assert len(fit["oof_blocks"]) == fit["blocks"] - 1
+  assert all(block["overlap_rows"] == 0 for block in fit["oof_blocks"])
+
+  # 그리고 기록된 `b`가 예측에 그대로 실린다 — 두 실행의 보정 전 예측은 같다.
+  plain = runPooledInference(tmp_path, plainPaths, inputs, "submission_cat_none.csv")
+  calibrated = runPooledInference(tmp_path, calibratedPaths, inputs, "submission_cat_bias.csv")
+  bias = metadata["model"]["calibration"]["applied"]["params"]["b"]
+  # **b가 0이면 아래 식이 `calibrated == plain`으로 붕괴해 보정에 대해 아무것도 말하지
+  # 않는다.** 동점 시 `_argbest`는 0에 가장 가까운 b를 고르므로 이례적인 값도 아니다.
+  assert bias != 0.0
+  for target, capacity in CAPACITY_KWH.items():
+    expected = (plain[target] / capacity + bias).clip(0.0, 1.0) * capacity
+    assert calibrated[target].to_numpy() == pytest.approx(expected.to_numpy(), abs=1e-6)
 
 
 def testInferenceWriterUsesValidatedCanonicalBytesForLedgerHash(tmp_path):
