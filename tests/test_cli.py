@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+from baram.calibration import APPLIED_BIAS_GRID
 from baram.inference import main as inferenceMain
 from baram.inference import _validate_output_paths as validateInferenceOutputPaths
 from baram.inference import write_submission_after_validation
@@ -354,14 +355,18 @@ def runPooledInference(tmp_path, paths, inputs, submissionName):
   return pd.read_csv(submissionPath, encoding="utf-8-sig")
 
 
-def createCalibratedModelFiles(tmp_path, *, calibration="bias_metric"):
-  root = tmp_path / f"calibration_{calibration}"
+def createCalibratedModelFiles(tmp_path, *, calibration="bias_metric", biasGrid=None):
+  suffix = calibration if biasGrid is None else f"{calibration}_{biasGrid}"
+  root = tmp_path / f"calibration_{suffix}"
   root.mkdir()
+  extraArgs = ("--calibration", calibration)
+  if biasGrid is not None:
+    extraArgs += ("--bias-grid", biasGrid)
   return createRegisteredModelFiles(
     root,
     modelType="lgbm_pooled",
     labels=makeCalibrationLabels(),
-    extraArgs=("--calibration", calibration),
+    extraArgs=extraArgs,
   )
 
 
@@ -438,6 +443,74 @@ def testCalibrationNoneLeavesTheBlockOnePathUntouched(tmp_path):
   assert json.loads(defaultPaths["metadata"].read_bytes().decode("utf-8"))["model"]["calibration"] is None
   for target in CAPACITY_KWH:
     assert explicit[target].to_numpy() == pytest.approx(default[target].to_numpy(), abs=0.0)
+
+
+def testBiasGridDefaultsToNarrowAndChangesOnlyWhatIsApplied(tmp_path):
+  """`--bias-grid`는 **적용할 그리드만** 고른다 — 재는 대상은 어느 쪽이든 같다.
+
+  M9는 이 플래그를 일부러 넣지 않았다(설계서 07 7절 7번). CLI에 그리드 선택이 없으면
+  "fold 성적을 보고 넓혀 제출하는 것"이 코드 수준에서 불가능하기 때문이다. 다시 넣으면서
+  지켜야 하는 것이 이 테스트다 — 기본값이 `narrow`라 인자 없는 실행이 이전과 같고,
+  사전 등록 상수 `APPLIED_BIAS_GRID`가 플래그로 흔들리지 않는다(설계서 09 7.3절).
+  """
+  pytest.importorskip("lightgbm")
+  narrow = json.loads(createCalibratedModelFiles(tmp_path)["metadata"].read_bytes().decode("utf-8"))
+  wide = json.loads(
+    createCalibratedModelFiles(tmp_path, biasGrid="wide")["metadata"].read_bytes().decode("utf-8")
+  )
+  narrowFit = narrow["model"]["calibration"]["fit"]
+  wideFit = wide["model"]["calibration"]["fit"]
+
+  # 코드의 사전 등록은 여전히 좁은 쪽이고, 인자 없는 실행이 그것을 따른다.
+  assert APPLIED_BIAS_GRID == "narrow"
+  assert narrowFit["applied_grid"] == "narrow"
+  assert wideFit["applied_grid"] == "wide"
+  # 두 실행이 같은 OOF에서 같은 두 그리드를 fit한다 — 바뀐 것은 고른 쪽뿐이다.
+  assert narrowFit["oof_base_total"] == pytest.approx(wideFit["oof_base_total"])
+  assert narrowFit["grids"] == wideFit["grids"]
+  # 그리고 적용값은 고른 그리드의 결과와 **같은 객체**에서 나와야 한다.
+  assert narrow["model"]["calibration"]["applied"]["params"] == narrowFit["grids"]["narrow"]["params"]
+  assert wide["model"]["calibration"]["applied"]["params"] == wideFit["grids"]["wide"]["params"]
+
+
+def testWideGridShiftsTheSubmissionByExactlyTheGapBetweenTheTwoGrids(tmp_path):
+  """두 그리드가 만든 제출물의 차이는 **결정론적**이다 (설계서 09 7.1절 게이트).
+
+  보정은 설비용량 정규화 공간의 단일 가산이므로 차이가 `(b_wide − b_narrow) × 용량`이고,
+  덜 움직인 칸은 상한에 부딪힌 칸뿐이다. 이 관계가 성립해야 두 제출의 Public 차이를
+  "모델이 아니라 상수 하나의 효과"로 읽을 수 있다.
+  """
+  pytest.importorskip("lightgbm")
+  inputs = makeInferenceInputs(tmp_path)
+  narrowPaths = createCalibratedModelFiles(tmp_path)
+  widePaths = createCalibratedModelFiles(tmp_path, biasGrid="wide")
+  narrow = runPooledInference(tmp_path, narrowPaths, inputs, "submission_grid_narrow.csv")
+  wide = runPooledInference(tmp_path, widePaths, inputs, "submission_grid_wide.csv")
+
+  grids = json.loads(widePaths["metadata"].read_bytes().decode("utf-8"))
+  grids = grids["model"]["calibration"]["fit"]["grids"]
+  gap = grids["wide"]["params"]["b"] - grids["narrow"]["params"]["b"]
+  # 확장 그리드는 좁은 그리드를 포함하므로 fit 데이터에서 뒤로 갈 수 없다.
+  assert gap >= 0.0
+  for target, capacity in CAPACITY_KWH.items():
+    expected = (narrow[target] / capacity + gap).clip(0.0, 1.0) * capacity
+    assert wide[target].to_numpy() == pytest.approx(expected.to_numpy(), abs=1e-6)
+
+
+def testBiasGridRejectsCombinationsThatCannotApplyIt():
+  """보정을 끈 실행에는 그리드가 없다. 조용히 무시하면 준 값이 반영됐다고 믿게 된다."""
+  with pytest.raises(SystemExit) as excinfo:
+    trainMain(["--model-type", "lgbm_pooled", "--calibration", "none", "--bias-grid", "wide"])
+  assert excinfo.value.code == 2
+  with pytest.raises(SystemExit) as excinfo:
+    trainMain(["--model-type", "rf", "--bias-grid", "wide"])
+  assert excinfo.value.code == 2
+  # 등록되지 않은 그리드 이름은 argparse가 먼저 막는다.
+  with pytest.raises(SystemExit):
+    trainMain(["--model-type", "lgbm_pooled", "--calibration", "bias_metric", "--bias-grid", "wider"])
+  # 기본값은 어느 조합에서도 통과한다 — 인자 없는 실행이 이전과 같아야 한다.
+  assert trainMain(["--model-type", "lgbm_pooled", "--calibration", "bias_metric"]) == 0
+  assert trainMain(["--model-type", "rf", "--bias-grid", "narrow"]) == 0
 
 
 def testCalibrationRequiresThePooledModel():

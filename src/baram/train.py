@@ -15,7 +15,9 @@ import pandas as pd
 
 from baram.baseline import BaselineFeatureSet
 from baram.baseline import train_random_forest_baseline
+from baram.calibration import APPLIED_BIAS_GRID
 from baram.calibration import DEFAULT_OOF_BLOCKS
+from baram.calibration import SUBMISSION_BIAS_GRIDS
 from baram.calibration import fit_submission_calibration
 from baram.feature_config import DEFAULT_FEATURE_SET, FEATURE_SETS, resolve_feature_set
 from baram.feature_pipeline import build_train_features
@@ -48,6 +50,18 @@ CALIBRATION_NONE = "none"
 CALIBRATION_BIAS_METRIC = "bias_metric"
 CALIBRATIONS = (CALIBRATION_NONE, CALIBRATION_BIAS_METRIC)
 DEFAULT_CALIBRATION = CALIBRATION_NONE
+
+# 적용할 보정 그리드. 기본값은 `calibration.APPLIED_BIAS_GRID`(= `narrow`)를 **그대로
+# 빌려온다** — 여기에 문자열을 다시 적으면 두 값이 갈릴 수 있고, 그 순간 CLI가 코드의
+# 사전 등록과 다른 그리드를 적용하게 된다.
+#
+# M9는 이 플래그를 **일부러 넣지 않았다**(설계서 07 7절 7번). CLI에 그리드 선택이
+# 없으면 "fold 성적을 보고 그리드를 넓혀 제출하는 것"이 코드 수준에서 불가능하기
+# 때문이다. 그 판정(`narrow` 유지, 설계서 07 12절)은 지금도 그대로다 —
+# **이 플래그는 판정을 바꾸지 않는다.** `APPLIED_BIAS_GRID` 상수를 덮지 않고
+# `fit_submission_calibration(applied_grid=...)`에만 실리며, 존재 이유는 설계서 09의
+# 전이율 측정(M10)이다. `wide`로 만든 제출물은 **최종 채점 후보가 아니다.**
+DEFAULT_BIAS_GRID = APPLIED_BIAS_GRID
 
 # RandomForest 전용 인자의 기본값. CLI 기본값을 None으로 두고 여기서 채우는 이유는
 # "사용자가 지정했는가"를 구분하기 위해서다 — lgbm_pooled는 하이퍼파라미터가 고정이라
@@ -102,6 +116,19 @@ def build_parser():
       "lgbm_pooled에서만 지정할 수 있습니다"
     ),
   )
+  parser.add_argument(
+    "--bias-grid",
+    choices=sorted(SUBMISSION_BIAS_GRIDS),
+    default=DEFAULT_BIAS_GRID,
+    help=(
+      f"적용할 보정 그리드 (기본값 {DEFAULT_BIAS_GRID}). "
+      "두 그리드는 어느 쪽을 골라도 둘 다 fit되어 metadata에 기록되며 "
+      "이 인자는 적용할 쪽만 고릅니다. "
+      "wide는 설계서 07 12절에서 fold 판정에 떨어진 그리드이고 이 플래그는 그 판정을 "
+      "바꾸지 않습니다. 설계서 09의 전이율 측정용이며 wide로 만든 제출물은 "
+      "최종 채점 후보가 아닙니다"
+    ),
+  )
   parser.add_argument("--created-at-kst", help="재현용 KST 실행 시각. 기본값은 현재 시각입니다.")
   parser.add_argument("--seed", type=int, default=42, help="모델 random_state")
   parser.add_argument(
@@ -132,6 +159,13 @@ def _require_model_options(parser, args):
   보고 조정하면 그 fold가 검증셋이 아니라 학습셋이 되기 때문이다(노트북 15 ㉔).
   CLI에서 조용히 무시하면 사용자는 자기가 준 값이 반영됐다고 믿는다 — 그래서 막는다.
   """
+  # 보정을 끈 실행에는 그리드가 없다. 조용히 무시하면 사용자는 자기가 준 값이 반영됐다고
+  # 믿는다 — `--n-estimators`를 lgbm_pooled에서 막는 것과 같은 이유다.
+  if args.calibration == CALIBRATION_NONE and args.bias_grid != DEFAULT_BIAS_GRID:
+    parser.error(
+      f"--bias-grid {args.bias_grid}는 --calibration {CALIBRATION_NONE}에서 쓸 수 없습니다. "
+      f"보정을 끄면 적용할 그리드도 없습니다"
+    )
   if args.model_type != MODEL_TYPE_LGBM_POOLED:
     # 보정의 OOF 예측은 `gbm.run_window_pooled()`가 만든다. RandomForest 경로에 그
     # 절차가 없는데 인자만 받아 두면, 통과한 명령이 보정 없는 제출물을 내놓는다.
@@ -270,6 +304,10 @@ def _fit_submission_calibration_from_args(args, feature_set, turbine_locations, 
   학습 창은 **라벨 프레임의 시간 범위 그대로**다. 모델이 그 전 구간으로 학습하므로
   (`train_pooled_bundle()`은 행을 고르지 않는다) OOF 창도 같아야 "학습 창 내부에서만
   fit했다"가 성립한다. 창을 상수로 적어 두면 라벨 파일이 바뀔 때 조용히 어긋난다.
+
+  `--bias-grid`는 **적용할 그리드만** 고른다. 두 그리드는 어느 쪽을 골라도 둘 다 fit되어
+  metadata에 남으므로(설계서 07 1절이 그 기록으로 쓴 자리다), 이 인자를 바꿔도 재는
+  대상은 그대로이고 바뀌는 것은 예측에 실제로 실리는 `b` 하나다.
   """
   if args.calibration == CALIBRATION_NONE:
     return None
@@ -283,6 +321,7 @@ def _fit_submission_calibration_from_args(args, feature_set, turbine_locations, 
     turbine_locations=turbine_locations,
     train_bounds=(times.min(), times.max()),
     name=args.calibration,
+    applied_grid=args.bias_grid,
     make_estimator=make_estimator,
     window_label="submission",
   )

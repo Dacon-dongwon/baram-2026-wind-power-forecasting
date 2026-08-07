@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM 전이율 측정 제출 블록 1 — 설계서 09 + S5 (M10)</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  pre { background:#0b0d11; border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; font-size:.85rem; }
+  .num { font-variant-numeric:tabular-nums; }
+  .ok { color:var(--done); }
+  .no { color:var(--bad); }
+  .chart { background:#0b0d11; border:1px solid var(--border); border-radius:8px; margin:14px 0 6px; }
+  .cap { color:var(--muted); font-size:.85rem; margin:0 0 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>전이율 측정 — 재는 것은 후보가 아니라 자(尺)다</h1>
+  <div class="sub">2026-08-07 KST · M10 블록 1(설계서 09 6절) · 브랜치 <code>feature/dev-dongwon05253-transfer-rate-submissions</code> · 마감까지 <strong>6일 23시간</strong></div>
+
+  <div class="panel">
+    <h2>결론부터</h2>
+    <div class="decision">
+      <strong>사전 등록 문서(설계서 09)를 먼저 쓰고, 그 다음에 S5를 만들었다.</strong>
+      S5는 <strong>최종 채점 후보가 아니다</strong> — S3를 공통 기준점으로 두고 <strong>보정 그리드 하나만</strong>
+      <code>narrow</code>(b=+0.060) → <code>wide</code>(b=+0.068)로 바꾼 측정용 제출이며,
+      M9 판정(<code>narrow</code> 유지)을 뒤집지 않는다. 검증은 전부 통과했다.
+    </div>
+    <div class="warn">
+      <strong>제출은 사용자가 직접 누른다.</strong> 그리고 올린 <em>직후</em> 최종 채점 파일을
+      <strong>S3로 되돌려야 한다</strong> — 대회는 Public 최고점을 자동 선택하므로,
+      되돌리지 않으면 이 사이클은 "측정"이 아니라 <strong>리더보드로 최종 제출을 고른 것</strong>이 된다
+      (설계서 09 5.1절).
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>왜 이 사이클인가 — 기각된 후보의 전이는 한 번도 관측된 적이 없다</h2>
+    <p>전이율 관측점은 <strong>둘뿐</strong>이고(S1→S2 <span class="num">1.226</span> · S4→S3 <span class="num">0.781</span>),
+    그중 하나는 <strong>성분 부호가 뒤집혔다</strong>(1-NMAE local <code>+0.002781</code> → Public <code>−0.002557</code>).
+    그런데 더 큰 구멍은 따로 있다 — <strong>지금까지 제출한 관측점은 전부 <code>Δlocal &gt; 0</code>이다.</strong>
+    채택된 후보만 올렸으니 당연하다. 반면 지난 두 사이클이 실제로 한 일은 <strong>기각</strong>이었다.</p>
+    <div class="scroll">
+      <table>
+        <tr><th>사이클</th><th>후보</th><th class="num">Δlocal (total)</th><th class="num">부호</th><th>판정</th></tr>
+        <tr><td>M9</td><td>보정 <code>wide</code> 그리드</td><td class="num">−0.001493</td><td class="num">4/9</td><td>기각</td></tr>
+        <tr><td>M4</td><td><code>P1a</code> 전단·hub-height</td><td class="num">−0.001851</td><td class="num">1/9</td><td>기각</td></tr>
+        <tr><td>M4</td><td><code>P1b</code> 밀도·풍력밀도</td><td class="num">−0.001203</td><td class="num">3/9</td><td>기각</td></tr>
+        <tr><td>M4</td><td><code>P1c</code> source spread</td><td class="num">−0.000692</td><td class="num">3/9</td><td>기각</td></tr>
+      </table>
+    </div>
+    <p><strong>이 네 기각의 근거가 2025에서 유효한지는 확인된 적이 없다.</strong>
+    그리고 남은 주 안건 M5(fold OOF 앙상블)도 같은 척도로 후보를 자를 것이다.
+    그래서 이 사이클이 재는 것은 후보가 아니라 <strong>자</strong>다.</p>
+  </div>
+
+  <div class="panel">
+    <h2>사전 등록에서 가장 중요한 것 — 목표를 낮췄다</h2>
+    <div class="bad">
+      <strong>이 사이클은 "S5가 2025에서 S3보다 나쁜가"에 답할 수 없다.</strong>
+      네 제출의 <code>Δlocal</code>이 <strong>전부 paired 잡음 <span class="num">0.00211</span>보다 작다</strong>
+      (<span class="num">0.71</span> · <span class="num">0.33</span> · 미지 · <span class="num">0.14</span>배).
+      한 점의 <code>ΔPublic</code>으로 이 크기의 부호를 판정하는 것은 리더보드 잡음을 신호로 착각하는 것이다.
+    </div>
+    <p>답할 수 있는 것은 <strong>증폭 여부</strong>다. 기존 관측점 둘이 준 것은 <code>ρ ≈ 1.226</code>과
+    <code>ρ ≈ 0.781</code> — 둘 다 <strong>O(1)</strong>이다. 어떤 제출이 <code>|ΔPublic|</code>을
+    <code>|Δlocal|</code>의 몇 배로 되돌려 준다면 그것은 <strong>"로컬에서 작은 차이가 2025에서는 작지 않다"</strong>는
+    뜻이고 M5의 가지치기 기준이 위험하다는 결론으로 직결된다. <strong>큰 효과를 찾는 검정</strong>이라 한 점으로도 유효하다.</p>
+    <pre>증폭선(X) = max( 3 × |Δlocal(X)| , 2 × σ_paired )    σ_paired = 0.00211 (노트북 12 실측)
+  S5 → 0.00448   S6 → 0.00422   S7 → 블록 2에서 확정   S8 → 0.00422</pre>
+    <p class="cap">잡음 척도를 <strong>결과를 보고 바꾸지 않는다.</strong> 설계서 06 5.3절이 이미 척도 선택 하나로 판정이
+    뒤집히는 것을 보였기 때문에(<code>z = −2.54</code> vs <code>−1.03</code>), 이 값을 결과 이전에 못 박았다.</p>
+  </div>
+
+  <div class="panel">
+    <h2>설계 그대로는 등록할 수 없는 항목이 하나 있었다 — S7</h2>
+    <div class="warn">
+      <strong><code>P1d</code>는 학습된 적이 없다.</strong> 그런데 전이율은 <code>ΔPublic / Δlocal</code>이고
+      <strong>분모가 없으면 정의되지 않는다.</strong> "사전 예상 없음"으로 제출하면 이 제출이 재는 것은
+      전이율이 아니라 "P1d가 2025에서 몇 점인가"뿐이며, 그것은 <strong>등록 가설 없는 리더보드 탐침</strong>이다.
+    </div>
+    <p>해결은 S7 제출 <strong>전에</strong> <code>P1d</code>의 아홉 fold <code>Δlocal</code>을 계산하는 것이다
+    (학습 24회 · 약 <span class="num">422초</span> — 싸다). 이것은 <strong>M4 재판정이 아니다</strong>:
+    설계서 08 12.2절이 닫은 것은 "<code>P1d</code>를 <em>채택 후보로</em> 열지 않는다"이고 여기서 계산하는 것은
+    <strong>전이율의 분모</strong>다. 결과가 어떻게 나오든 <code>P1d</code>는 채택되지 않으며, 그 문장을
+    결과 이전에 설계서 09 4.3절에 적어 뒀다.</p>
+    <p>그리고 이 계산 자체가 M4가 남긴 관찰의 검정이 된다 — <strong>가법성</strong>이다.
+    세 arm이 각각 <code>−0.001851 · −0.001203 · −0.000692</code>였으므로 손실이 컬럼 수에 가법적이면
+    <code>Δlocal(P1d) ≈ −0.003746</code>이고, 이 값을 <strong>예측으로 등록</strong>했다.
+    희석이 초선형이면 그보다 더 내려간다. 어느 쪽이든 <strong>M5 설계에 직접 들어간다</strong> —
+    앙상블은 정의상 여러 후보를 합치는 일이기 때문이다.</p>
+    <p>같은 이유로 S8의 <code>Δlocal +0.000294</code>가 <strong><code>bias_metric</code> 없이 잰 값</strong>임을
+    명시했다. 그대로 쓰는 것은 <strong>모델 축과 보정 축의 가법성을 가정</strong>하는 것이고, S8은 그 가정도 함께 시험한다.</p>
+  </div>
+
+  <div class="panel">
+    <h2><code>--bias-grid</code> — M9가 일부러 안 넣은 플래그를 방어를 유지한 채 넣었다</h2>
+    <p>설계서 07 7절 7번은 이 플래그 추가를 <strong>조건 A~E 전부 통과일 때만</strong> 하는 일로 묶어 뒀다.
+    조건은 실패했고 플래그도 없었다 — <strong>그 부재가 의도였다.</strong> CLI에 그리드 선택이 없으면
+    "fold 성적을 보고 넓혀 제출하는 것"이 코드 수준에서 불가능하다.</p>
+    <div class="scroll">
+      <table>
+        <tr><th>지킨 것</th><th>어떻게</th></tr>
+        <tr><td>기본값이 <code>narrow</code></td><td><code>DEFAULT_BIAS_GRID = APPLIED_BIAS_GRID</code>로 <strong>상수를 빌려온다.</strong> 문자열을 다시 적으면 두 값이 갈릴 수 있고, 그 순간 CLI가 코드의 사전 등록과 다른 그리드를 적용한다</td></tr>
+        <tr><td>사전 등록 상수 불변</td><td><code>APPLIED_BIAS_GRID</code>는 손대지 않는다. 플래그는 <code>fit_submission_calibration(applied_grid=…)</code>에만 실린다</td></tr>
+        <tr><td>재는 대상 불변</td><td>두 그리드는 <strong>어느 쪽을 골라도 둘 다 fit되어 metadata에 남는다.</strong> 바뀌는 것은 예측에 실제로 실리는 <code>b</code> 하나다</td></tr>
+        <tr><td>조용한 무시 금지</td><td><code>--calibration none</code>과 함께 주면 <strong>실패시킨다.</strong> 보정이 없으면 그리드도 없다</td></tr>
+        <tr><td>목적 명시</td><td><code>--help</code>·docstring·설계서 07 13절에 "판정을 바꾸지 않는다 · 전이율 측정용 · 최종 채점 후보 아님"</td></tr>
+      </table>
+    </div>
+    <p class="cap">신규 테스트 3개 — 기본값·상수 불변·두 실행의 <code>grids</code> 기록 동일 / 두 그리드 제출물 차이가 정확히
+    <code>(b_wide − b_narrow) × 용량</code> / 적용 불가 조합 거절.</p>
+  </div>
+
+  <div class="panel">
+    <h2>S5 게이트 — 전부 통과</h2>
+    <div class="decision">
+      <strong><code>b</code>가 정확히 재현됐다.</strong> 새 실행이 3년 제출 창에서 고른 값은
+      <code>narrow +0.060000 (clipped)</code> · <code>wide +0.068000</code>으로,
+      M8 블록 3이 <strong>사흘 전 S3 metadata에 기록해 둔 값과 소수 여섯째 자리까지 같다.</strong>
+      OOF 기준선도 <code>0.586667567615</code>로 <strong>절대차 0.000e+00</strong>이다.
+    </div>
+    <div class="scroll">
+      <table>
+        <tr><th>게이트</th><th>기대</th><th>실측</th><th>판정</th></tr>
+        <tr><td>1. <code>b</code> 재현</td><td>narrow +0.060 · wide +0.068</td><td class="num">+0.060000 (clipped) · +0.068000</td><td class="ok">통과</td></tr>
+        <tr><td>1′. 두 실행의 <code>grids</code> 기록</td><td>완전 동일</td><td>동일 (OOF 기준선 절대차 <span class="num">0.000e+00</span>)</td><td class="ok">통과</td></tr>
+        <tr><td>2. 결정론 <code>S5 = clip(S3/용량 + 0.008)</code></td><td>최대 절대 편차 ≤ 1e-6 kWh</td><td class="num">1.091e-11 kWh</td><td class="ok">통과</td></tr>
+        <tr><td>3. 상한에 부딪힌 칸</td><td>S3의 25칸 이상</td><td class="num">25 → 42칸</td><td class="ok">통과</td></tr>
+        <tr><td>4. <code>S5 = clip(S4/용량 + 0.068)</code></td><td>outer 모델이 S3·S4와 동일</td><td class="num">7.276e-12 kWh</td><td class="ok">통과</td></tr>
+        <tr><td>5. 계보 — 한 축만 다르다</td><td>manifest·전처리·데이터 프로파일·피처 스키마·입력 해시·seed·학습 창 동일</td><td>전부 동일. 다른 것은 <code>applied_grid</code>와 <code>git_commit</code>뿐</td><td class="ok">통과</td></tr>
+        <tr><td>6. 제출 형식</td><td>8,760행 · 결측 0 · 음수 0 · <code>utf-8-sig</code></td><td>8,760행 · 0 · 0 · <span class="num">777,445</span> bytes</td><td class="ok">통과</td></tr>
+      </table>
+    </div>
+
+    <h2>결정론 게이트를 그림으로</h2>
+    <svg class="chart" viewBox="0 0 950 300" width="100%" role="img" aria-label="S5와 S3의 칸별 차이. 26,238칸이 정확히 +0.008이고 42칸만 상한 clip 직선 위에 앉는다">
+      <rect x="0" y="0" width="950" height="300" fill="#0b0d11"/>
+      <text x="16" y="24" fill="#e6e9ef" font-size="14" font-family="Segoe UI,system-ui">S5 빼기 S3 (설비용량 정규화) — 가로축은 S3 예측 수준</text>
+      <!-- 축 -->
+      <line x1="70" y1="250" x2="900" y2="250" stroke="#2a2f3a" stroke-width="1"/>
+      <line x1="70" y1="60" x2="70" y2="250" stroke="#2a2f3a" stroke-width="1"/>
+      <text x="34" y="88" fill="#8b93a7" font-size="11" font-family="Segoe UI">+0.008</text>
+      <text x="46" y="254" fill="#8b93a7" font-size="11" font-family="Segoe UI">0</text>
+      <text x="70" y="272" fill="#8b93a7" font-size="11" font-family="Segoe UI">0.0</text>
+      <text x="860" y="272" fill="#8b93a7" font-size="11" font-family="Segoe UI">1.0</text>
+      <!-- 상수 이동선 -->
+      <line x1="70" y1="84" x2="880" y2="84" stroke="#3fb950" stroke-width="6" stroke-linecap="round" opacity="0.85"/>
+      <text x="120" y="74" fill="#3fb950" font-size="12" font-family="Segoe UI">26,238칸이 정확히 +0.008 — 예측 수준과 무관한 상수</text>
+      <!-- 상한 clip 직선 d = 1 - x -->
+      <line x1="815" y1="84" x2="880" y2="250" stroke="#f85149" stroke-width="2"/>
+      <circle cx="822" cy="102" r="3.5" fill="#d29922" stroke="#0d1117"/>
+      <circle cx="833" cy="130" r="3.5" fill="#d29922" stroke="#0d1117"/>
+      <circle cx="843" cy="156" r="3.5" fill="#d29922" stroke="#0d1117"/>
+      <circle cx="851" cy="176" r="3.5" fill="#58a6ff" stroke="#0d1117"/>
+      <circle cx="860" cy="199" r="3.5" fill="#d29922" stroke="#0d1117"/>
+      <circle cx="870" cy="224" r="3.5" fill="#d29922" stroke="#0d1117"/>
+      <circle cx="880" cy="249" r="3.5" fill="#d29922" stroke="#0d1117"/>
+      <line x1="700" y1="150" x2="805" y2="105" stroke="#8b93a7" stroke-width="1"/>
+      <text x="420" y="150" fill="#f85149" font-size="12" font-family="Segoe UI">덜 움직인 42칸(0.16%)은 전부 해석해 d = 1 − x 위에 앉는다 —</text>
+      <text x="420" y="167" fill="#f85149" font-size="12" font-family="Segoe UI">설비용량 상한에 부딪힌 칸뿐이고, 그 밖의 이탈은 없다</text>
+    </svg>
+    <p class="cap">PNG 3패널로 실제 그려 확인했다(겹침 없음). ① 이동량은 예측 수준과 무관한 상수,
+    ② 덜 움직인 42칸은 전부 해석해 <code>d = 1 − x</code> 위, ③ 8‰ 이동은 상한 부근에서만 눈에 보이며
+    마지막 구간이 <span class="num">29 → 45</span>칸(그중 정확히 상한 <span class="num">25 → 42</span>).
+    <code>outputs/**</code>는 gitignore이므로 그림 파일은 커밋하지 않고 위 SVG로 요약만 남긴다.</p>
+
+    <div class="decision">
+      <strong>이 게이트가 S5를 "다시 학습한 다른 모델"이 아니라 "같은 모델 + 다른 상수"로 확정한다.</strong>
+      즉 <code>ΔPublic(S5 − S3)</code>에는 <strong>모델 잡음이 0</strong>이고, 전이율을 재기에 네 축 중 가장 깨끗하다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>산출물</h2>
+    <div class="scroll">
+      <table>
+        <tr><th>항목</th><th>값</th></tr>
+        <tr><td><code>run_id</code></td><td class="num">20260807T103816-s5_lgbm_pooled_bias_metric_wide-e0070ed2-ed7f188</td></tr>
+        <tr><td><code>experiment_id</code></td><td><code>s5_lgbm_pooled_bias_metric_wide</code></td></tr>
+        <tr><td>제출 CSV</td><td><code>s5_lgbm_pooled_bias_metric_wide.csv</code></td></tr>
+        <tr><td><code>submission_sha256</code></td><td class="num">4ca2533832a63aa0e4f4a5ba0cf49178e50fc2cfb9a204ff74784f0de7960630</td></tr>
+        <tr><td><code>preprocessing_sha256</code></td><td class="num">3a2a19792e66e67f… (S3와 동일)</td></tr>
+        <tr><td>적용 보정</td><td><code>bias_metric</code> · grid <code>wide</code> · <code>b = +0.068</code></td></tr>
+        <tr><td>학습 창</td><td>2022-01-01 01:00 ~ 2025-01-01 00:00 (26,304행)</td></tr>
+        <tr><td>local F0</td><td class="num">0.628994</td> </tr>
+        <tr><td>local 1-NMAE / FICR</td><td class="num">0.869362 / 0.388625</td></tr>
+        <tr><td>ledger <code>최종 채점 선택</code></td><td><strong class="no">False</strong> — <code>True</code>는 S3 하나뿐임을 확인했다</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>검증</h2>
+    <ul>
+      <li><code>python -m pytest -q</code> — <strong class="ok">493 passed</strong> (기준선 490 + 신규 3)</li>
+      <li><code>python scripts/check_notebook_integrity.py</code> — <strong class="ok">21개 통과</strong> · 실행 대기 0개</li>
+      <li><code>python -m baram.train --help</code> · <code>--m baram.inference --help</code> — 통과.
+        처음 쓴 help 문자열의 em dash(U+2014)가 <strong>cp949 콘솔에서 <code>--help</code>를 통째로 죽였다.</strong>
+        ASCII로 바꿔 고쳤다 — 한글은 문제가 없고 문장부호가 문제였다</li>
+      <li>GitHub Actions는 flagged 상태라 <strong>CI가 돌지 않는다</strong>(check run 0건이 정상).
+        로컬 검증이 유일한 게이트다</li>
+    </ul>
+  </div>
+
+  <div class="panel">
+    <h2>다음 할 일</h2>
+    <ol>
+      <li><strong>사용자가 S5를 제출하고, 올린 직후 최종 채점을 S3로 되돌린다.</strong> Public 점수를 ledger에 반입한다</li>
+      <li><strong>블록 2</strong> — <code>P1c</code>·<code>P1d</code> 프리셋 등록(<strong>기존 프리셋 4종의 <code>resolved_sha256</code>이 한 비트도 바뀌면 안 된다</strong>) → S6 · <code>P1d</code> fold 계산(24회 · 7분) → S7</li>
+      <li><strong>블록 3</strong> — S8(<code>cat_pooled</code>). <strong>M5 설계를 본 뒤에 착수한다</strong> — 배관이 M5의 부품이므로 M5가 CatBoost를 쓸지 먼저 정하는 것이 순서다</li>
+      <li><strong>블록 4~</strong> — M5(fold OOF 앙상블). 남은 날의 주 안건</li>
+    </ol>
+  </div>
+
+  <div class="panel">
+    <h2>리스크와 한계</h2>
+    <ul>
+      <li><strong>이 블록은 아무것도 판정하지 않았다.</strong> 만든 것은 파일과 사전 등록표이고, S5가 무엇을 뜻하는지는 Public이 돌아온 뒤에도 <strong>증폭 여부까지만</strong> 말할 수 있다(설계서 09 3.2절).</li>
+      <li><strong><code>σ_paired = 0.00211</code>은 S1·S2 쌍(서로 다른 모델)에서 잰 값이다.</strong> S5·S3 쌍은 같은 모델의 상수 이동이라 실제 paired 잡음은 이보다 작을 가능성이 높고, 그렇다면 증폭선이 보수적으로 크다. 더 맞는 척도를 쓰려면 <strong>노트북 12 절차를 이 쌍에 다시 적용해 재야 하며</strong>, 재기 전에는 위 값을 쓴다 — 결과를 보고 바꾸지 않는다.</li>
+      <li><strong>부호 묶음 검정(4/4 → P = 0.0625)은 문턱이 아니다.</strong> 통과해도 "전이가 있다"고 말하지 않는다. 이 검정은 <strong>부정 쪽에서만 결정적</strong>이며 그렇게 등록했다.</li>
+      <li><strong>"측정용"이라고 적힌 파일이 Public에서 S3를 이기면 사람이 흔들린다.</strong> 그것을 막는 기계적 방어는 <strong>제출 직후 최종 채점을 S3로 되돌리는 것</strong> 하나뿐이고, 그 절차를 설계서 09 5.1절과 ledger에 박았다.</li>
+      <li><strong>비용은 슬롯이 아니라 날이다.</strong> 슬롯은 남은 6일에 최대 35회로 제약이 아니다. 제약은 M5와 발표 산출물에 쓸 시간이며, 그래서 가장 비싼 S8을 M5 설계 뒤로 미뤘다.</li>
+      <li><strong>환경 핀 정합은 여전히 미해결이다</strong> — <code>requirements-ci.txt</code>(pandas 2.2.2 · scikit-learn 1.5.1)와 실행 환경(3.0.3 · 1.9.0)이 갈려 있다. S5는 S3와 <strong>같은 환경</strong>에서 돌았고 <code>b</code>가 소수 여섯째 자리까지 재현됐으므로 이 블록의 비교는 성립한다.</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
