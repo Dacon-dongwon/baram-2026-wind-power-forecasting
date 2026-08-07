@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM 전이율 측정 블록 2 — S5 실측 · P1d 분모 · S6·S7 (M10)</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; margin-bottom:18px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  pre { background:#0b0d11; border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; font-size:.85rem; }
+  .num { font-variant-numeric:tabular-nums; }
+  .ok { color:var(--done); }
+  .no { color:var(--bad); }
+  .cap { color:var(--muted); font-size:.85rem; margin:0 0 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>전이율 측정 블록 2 — 분모를 구했고, 등록한 예측 넷이 틀렸다</h1>
+  <div class="sub">2026-08-07 KST · M10 블록 2(설계서 09 6절) · 브랜치 <code>feature/dev-dongwon05253-transfer-rate-block2</code> · 마감까지 <strong>6일 23시간</strong></div>
+
+  <div class="panel">
+    <h2>결론부터</h2>
+    <div class="decision">
+      <strong>S7의 분모를 계산했다 — <span class="num">Δlocal(P1d) = −0.000104</span>.</strong>
+      등록한 가법성 예측 <span class="num">−0.003746</span>의 <strong>0.028배</strong>다.
+      세 arm을 따로 얹으면 각각 지는데 <strong>셋을 함께 얹으면 손실이 거의 전부 상쇄된다.</strong>
+      등록한 두 갈래(가법·초선형) 어느 쪽도 아닌 <strong>셋째 갈래</strong>였다.
+    </div>
+    <div class="decision">
+      <strong>S6·S7 제출물이 준비됐다.</strong> 게이트 각 <strong>19/19</strong> 통과.
+      피처셋을 프리셋으로 등록하지 않고 <strong>YAML 오버라이드</strong>로 학습해
+      기존 프리셋 4종의 <code>resolved_sha256</code>이 <strong>구조적으로</strong> 불변이다.
+    </div>
+    <div class="warn">
+      <strong>제출은 사용자가 직접 누른다.</strong> 그리고 올린 <em>직후</em> 최종 채점 파일을
+      <strong>S3로 되돌려야 한다</strong> — 대회는 Public 최고점을 자동 선택한다(설계서 09 5.1절).
+      S5에서는 Public이 S3보다 낮아 자동 선택이 발동하지 않았지만 <strong>그것은 운이지 절차가 아니다.</strong>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>1. S5 실측 — 등록 가설 하나는 맞고 하나는 틀렸다</h2>
+    <p>Public <span class="num">0.6383775099</span> (<code>submission_id 1515558</code> ·
+    2026-08-07 10:56:34 KST). ledger와 설계서 09 10절에 반입했다.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>지표</th><th>Δlocal (아홉 fold)</th><th>ΔPublic (2025 40%)</th><th>전이율 ρ</th><th>부호</th></tr>
+      <tr><td><code>total</code></td><td class="num">−0.001493</td><td class="num">−0.0025134</td><td class="num"><strong>+1.683</strong></td><td class="ok">일치</td></tr>
+      <tr><td><code>1-NMAE</code></td><td class="num">−0.003823</td><td class="num">−0.0018729</td><td class="num">+0.490</td><td class="ok">일치</td></tr>
+      <tr><td><code>FICR</code></td><td class="num">+0.000838</td><td class="num">−0.0031540</td><td class="num">−3.764</td><td class="no">불일치</td></tr>
+    </table>
+    </div>
+    <p><strong>증폭 아님</strong> — <span class="num">|ΔPublic| 0.002513</span> ≤ 증폭선
+    <span class="num">0.004479</span>. 4.1절 (d)가 등록한 대로 <strong>아무것도 바꾸지 않는다.</strong>
+    <code>APPLIED_BIAS_GRID</code>는 <code>narrow</code> 그대로다.</p>
+    <div class="warn">
+      <strong>성분 부호 역전이 이번이 두 번째다.</strong> S4→S3에서는 <code>1-NMAE</code>가
+      (로컬 <span class="num">+0.002781</span> → Public <span class="num">−0.002557</span>),
+      S3→S5에서는 <code>FICR</code>이 (로컬 <span class="num">+0.000838</span> → Public
+      <span class="num">−0.003154</span>) 뒤집혔다. <strong>두 번 다 "로컬이 오른다고 예측한 성분"이
+      2025에서 내려갔다.</strong> 반대 방향은 아직 한 번도 없다.
+      <br><br>
+      이 관찰이 <strong>결정하는 것은 없다</strong> — 관측점 둘이고 두 성분 Δ 모두 잡음보다 작다.
+      다음 측정의 항목으로만 등록한다: <em>M5가 성분별 fold Δ를 total과 함께 보아야 하는가.</em>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>2. P1d의 아홉 fold Δlocal — 노트북 21</h2>
+    <p>학습 <strong>48회 919초</strong> · 로컬 22코어 · GPU 미사용 · error 0.
+    통제군 24회를 다시 돈 이유는 <strong>재현 게이트</strong> 하나다.</p>
+    <div class="decision">
+      <strong>재현 게이트 통과 — 6자리가 아니라 float64 비트 단위로 같다.</strong>
+      노트북 16·19·20 대조에서 정밀 절대차 <strong>18/18이 정확히 <span class="num">0.0</span></strong>.
+      그러므로 아래 Δ는 피처 변화의 효과이며 배관 변화가 섞이지 않았다.
+    </div>
+    <div class="scroll">
+    <table>
+      <tr><th>지표</th><th>아홉 fold 평균</th><th>부호(양수/9)</th><th>최소</th><th>최대</th></tr>
+      <tr><td><code>total</code></td><td class="num"><strong>−0.000104</strong></td><td>3/9</td><td class="num">−0.003673</td><td class="num">+0.003434</td></tr>
+      <tr><td><code>1-NMAE</code></td><td class="num">−0.000168</td><td>3/9</td><td class="num">−0.001367</td><td class="num">+0.001330</td></tr>
+      <tr><td><code>FICR</code></td><td class="num">−0.000040</td><td>3/9</td><td class="num">−0.006511</td><td class="num">+0.006068</td></tr>
+    </table>
+    </div>
+    <h2>가법성 검정 — 손실이 누적되지 않는다</h2>
+    <div class="scroll">
+    <table>
+      <tr><th></th><th>값</th></tr>
+      <tr><td>등록 예측 (가법)</td><td class="num">−0.003746</td></tr>
+      <tr><td><strong>실측</strong></td><td class="num"><strong>−0.000104</strong></td></tr>
+      <tr><td>예측 대비</td><td class="num"><strong>0.028배</strong></td></tr>
+      <tr><td>fold 부호 일치</td><td>7/9</td></tr>
+      <tr><td>fold 상관</td><td class="num">+0.522</td></tr>
+    </table>
+    </div>
+    <p>fold 상관이 <span class="num">+0.522</span>이고 부호가 7/9 일치한다는 것이 이 결과의 성격을
+    말해 준다 — <strong>모양은 남고 크기가 사라졌다.</strong> 어느 fold에서 잃고 어느 fold에서 버는지는
+    가법 예측이 맞혔지만, 그 크기가 30분의 1로 줄었다.</p>
+  </div>
+
+  <div class="panel">
+    <h2>3. 등록한 예측 넷이 틀렸다 — 근거와 결말을 따로 채점한다</h2>
+    <p>결말(P1d 채택 안 함)은 그대로지만, 설계서 07 12.2절이 세운 규칙대로 근거를 따로 채점한다.
+    <strong>등록한 근거가 틀렸는데 결말이 맞았다고 덮으면 다음 번에 같은 근거를 쓰고 틀린다.</strong></p>
+    <div class="scroll">
+    <table>
+      <tr><th>등록한 것</th><th>실측</th><th>판정</th></tr>
+      <tr>
+        <td>4.1절 (c) FICR — 로컬은 FICR 쪽 우위를 예측한다</td>
+        <td class="num">−0.0031540</td>
+        <td class="no">틀렸다</td>
+      </tr>
+      <tr>
+        <td>4.3절 (a′) 가법성이 성립하기만 해도 P1d는 <strong>문턱 밖 열세</strong></td>
+        <td>문턱의 <span class="num">−0.029</span>배 — 통제군과 <strong>구분되지 않는다</strong></td>
+        <td class="no">틀렸다</td>
+      </tr>
+      <tr>
+        <td>4.3절 (c) S7이 네 제출 중 <strong>증폭 검출력 최저</strong> (증폭선 0.01124 예상)</td>
+        <td>증폭선 <span class="num">0.00422</span> — 바닥이 지배</td>
+        <td class="no">틀렸다</td>
+      </tr>
+      <tr>
+        <td>4.3절 (c) S7이 묶음 부호 검정에서 <strong>가장 무겁다</strong></td>
+        <td><span class="num">|Δlocal| = 0.049 σ</span> — 넷 중 <strong>가장 가볍다</strong></td>
+        <td class="no">틀렸다</td>
+      </tr>
+    </table>
+    </div>
+    <div class="warn">
+      <strong>3.3절 묶음 부호 검정에서 S7은 부호 항목에서 뺀다 — 3/3으로 읽는다.</strong>
+      <span class="num">0.05σ</span> 크기의 부호는 예측이 아니다. 이것은 결과를 보고 검정을 바꾸는 것이
+      아니라, 3.3절이 전제한 "각 제출에 등록된 부호 예측이 있다"가 S7에서 <strong>성립하지 않음이
+      측정으로 드러난 것</strong>이다. S7의 Public은 <strong>증폭 검정에만</strong> 쓴다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>4. S6·S7 제출물 — 게이트 각 19/19</h2>
+    <div class="scroll">
+    <table>
+      <tr><th></th><th>S6</th><th>S7</th></tr>
+      <tr><td>피처셋</td><td><code>+p1c</code></td><td><code>+p1d</code></td></tr>
+      <tr><td><code>source</code></td><td><code>yaml:p1c_source_spread.yaml</code></td><td><code>yaml:p1d_composite.yaml</code></td></tr>
+      <tr><td>피처 수</td><td class="num">558 (+8)</td><td class="num">621 (+71)</td></tr>
+      <tr><td>적용 <code>b</code></td><td class="num">+0.059 (clipped false)</td><td class="num">+0.060 (clipped true)</td></tr>
+      <tr><td><code>submission_sha256</code></td><td><code>3f349c9d…</code></td><td><code>a4c269e3…</code></td></tr>
+      <tr><td>Δlocal(total)</td><td class="num">−0.000692</td><td class="num">−0.000104</td></tr>
+      <tr><td>증폭선</td><td class="num">0.00422</td><td class="num">0.00422</td></tr>
+    </table>
+    </div>
+    <p>S3와 같은 것: <code>data_manifest_sha256</code> · 입력 파일 3종 sha256 · seed 42 ·
+    학습 창 26,304행 · <code>LIGHTGBM_PARAMS</code> · <code>applied_grid = narrow</code>.
+    둘 다 8,760행 · <code>utf-8-sig</code> · 결측 0 · 음수 0 · 통제군 550 컬럼 부분열 보존.</p>
+    <div class="decision">
+      <strong>프리셋 등록 대신 YAML 오버라이드로 갔다.</strong> model sidecar가
+      <code>feature_set.config</code>를 통째로 임베드하고
+      <code>registry.feature_set_from_metadata()</code>가 프리셋 이름이 아니라 그 payload에서
+      복원하므로, <code>src/baram/feature_config.py</code>를 한 줄도 고치지 않고 학습에서 추론까지
+      왕복한다. 기존 프리셋 4종의 sha256이 <strong>회귀 테스트가 지키는 것이 아니라 깨질 수가 없다.</strong>
+      대가는 YAML을 반드시 커밋해야 한다는 것이다(<code>source</code>가 <code>yaml:&lt;파일명&gt;</code>).
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>5. 설계서 정정 둘 — 실행해 보니 등록한 형태가 성립하지 않았다</h2>
+    <p>둘 다 <strong>Public 점수를 보고 고친 것이 아니다.</strong> 4절 사전 등록표는 손대지 않았다.</p>
+    <ul>
+      <li><strong>11절</strong> — 7.2절의 제출 행 수 <span class="num">26,280</span> →
+      <strong><span class="num">8,760</span></strong>. 26,280은 <span class="num">8,760 × 3그룹</span> =
+      예측값 개수이지 행 수가 아니다. 학습 행 수 <span class="num">26,304</span>와도 다르다.</li>
+      <li><strong>14절</strong> — 7.2절 계보 게이트의 <code>preprocessing_sha256</code> 동일 요구는
+      <strong>성립 불가</strong>다. 이 해시는 설계상 피처셋의 함수이고
+      (<code>registry.py:120-123</code>이 "전처리가 바뀌어도 해시가 같아지는 것"을 막으려 그렇게 만들었다),
+      S1→S2에서도 같은 이유로 바뀌었다. 7.2절이 "동일"을 쓸 수 있었던 것은 <strong>S5가 피처셋을
+      안 바꿨기 때문</strong>이다.
+      <br>옳은 게이트: <strong>전처리 계약 diff가 <code>physics</code> 키 하나뿐일 것</strong> +
+      <code>preprocessing_sha256</code>이 S3와 <strong>달라야</strong> 할 것. 실측으로
+      <code>weather_aggregation</code>·<code>spatial_pooling</code>·<code>wind_vector</code>·
+      <code>missing_values</code> 등은 한 글자도 다르지 않음을 확인했다.</li>
+    </ul>
+  </div>
+
+  <div class="panel">
+    <h2>6. M5로 넘기는 것</h2>
+    <p>4.3절 (d)(i)가 등록한 조건문은 <em>"손실이 초선형이면 합치는 폭을 줄여야 한다"</em>였다.
+    <strong>초선형이 아니었으므로 그 제약은 발동하지 않는다.</strong></p>
+    <p>더 강한 진술이 나왔다 — <strong>개별로 지는 피처 블록 셋을 합쳤더니 손실이 누적되지 않고
+    상쇄됐다.</strong> 앙상블이 정의상 하는 일이 "여러 후보를 합치는 것"이므로, 이 관찰은 M5가 후보를
+    넓게 가져가도 손실이 선형으로 쌓이지 않는다는 쪽을 지지한다.</p>
+    <div class="warn">
+      <strong>다만 한 점의 관측이다.</strong> <code>+71</code>컬럼 한 조합에서 잰 것이고,
+      세 블록이 서로 겹치지 않도록 설계된 특수한 조합이다(설계서 08 3절). 일반화하지 않는다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>7. 바뀌지 않은 것</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>대상</th><th>상태</th></tr>
+      <tr><td><code>calibration.APPLIED_BIAS_GRID</code></td><td><code>narrow</code> 유지</td></tr>
+      <tr><td>운영 피처셋</td><td><code>spatial_idw2_all_group</code> (550) 유지</td></tr>
+      <tr><td>작업 모델</td><td><code>lgbm_pooled</code> 유지</td></tr>
+      <tr><td><code>FEATURE_SETS</code></td><td>4종 그대로 — P1c·P1d는 등록되지 않았다</td></tr>
+      <tr><td><strong>최종 채점 파일</strong></td><td><strong>S3</strong> (ledger <code>최종 채점 선택</code> True는 S3 하나)</td></tr>
+      <tr><td><code>P1d</code> 채택</td><td><strong>없음</strong> — 어떤 값에서도 채택되지 않는다</td></tr>
+    </table>
+    </div>
+    <p><span class="num">Δlocal = −0.000104</span>는 <strong>"통제군보다 낫다"가 아니라 "통제군과
+    구분되지 않는다"</strong>이다. 부호는 여전히 음수이고 크기는 잡음의 5%다. 구분되지 않는 것을
+    채택 근거로 쓰는 것은 M2·M3에서 이미 금지한 행동이다(설계서 06 5.4절).</p>
+  </div>
+
+  <div class="panel">
+    <h2>8. 검증</h2>
+    <ul>
+      <li><code>pytest -q</code> — <strong class="ok">493 passed</strong> (기준선 유지, 신규 테스트 없음)</li>
+      <li><code>check_notebook_integrity.py</code> — <strong class="ok">22개 통과</strong>
+      (노트북 21 추가) · 실행 대기 <strong>0개</strong> · error 출력 0</li>
+      <li>S6·S7 게이트 — <strong class="ok">각 19/19</strong></li>
+      <li>노트북 21 그림 2개 — PNG로 열어 겹침 확인. 범례를 처음부터 축 밖에 둬
+      노트북 19 그림 1·3의 흠(설계서 07 12.6절)을 반복하지 않았다</li>
+    </ul>
+    <div class="bad">
+      <strong>GitHub Actions는 flagged라 404이고 CI가 돌지 않는다.</strong> check run 0건이 정상이며
+      기다리지 않는다. <strong>로컬 검증이 유일한 게이트</strong>다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>9. 다음</h2>
+    <ul>
+      <li><strong>사용자</strong> — S6·S7을 올리고, 올린 <em>직후</em> 최종 채점을 <strong>S3로 되돌린다.</strong>
+      Public 점수·<code>submission_id</code>·제출 시각을 회수하면 다음 세션이 ledger와 설계서 09에 반입한다.</li>
+      <li><strong>블록 3 (S8 · <code>cat_pooled</code>)</strong> — <strong>M5 설계를 본 뒤</strong> 착수한다.
+      배관이 M5의 부품이므로 M5가 CatBoost를 쓸지 먼저 정하는 것이 순서다(설계서 09 6절·결정 로그 9).</li>
+      <li><strong>블록 4~ (M5 fold OOF 앙상블)</strong> — 남은 날의 <strong>주 안건</strong>이다.
+      이번 블록의 가법성 실측이 그 설계에 직접 들어간다(6절).</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
