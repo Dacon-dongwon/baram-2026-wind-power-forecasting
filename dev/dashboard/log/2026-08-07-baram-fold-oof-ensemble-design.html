@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM M5 fold OOF 앙상블 사전 등록 — CatBoost 채택 · 실행처 로컬 (설계서 10)</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; margin-bottom:18px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  pre { background:#0b0d11; border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; font-size:.85rem; }
+  .num { font-variant-numeric:tabular-nums; }
+  .ok { color:var(--done); }
+  .no { color:var(--bad); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>M5 fold OOF 앙상블 — 사전 등록. 결과가 나오기 전에 답을 좁혀 뒀다</h1>
+  <div class="sub">2026-08-07 KST · M5 블록 1(설계서 10) · 브랜치 <code>feature/dev-dongwon05253-fold-oof-ensemble-design</code> · 마감까지 <strong>6일 21시간</strong></div>
+
+  <div class="panel">
+    <h2>결론부터</h2>
+    <div class="decision">
+      <strong>설계서 10을 신설했다 — M5를 결과 이전에 등록한다.</strong>
+      후보 셋(E1 시드 평균 · E2 모델 평균 · E3 계층 평균) · 채택 조건 A~F ·
+      반증 조건 다섯 · 예상 결말까지 <strong>측정 전에</strong> 못 박았다.
+      설계서 09가 M10에서 한 것과 같은 형식이다.
+    </div>
+    <div class="decision">
+      <strong>CatBoost를 쓴다.</strong> 앙상블 이득은 구성원의 오차 상관 <code>ρ_e</code>가
+      낮을수록 커지고, <strong>계열이 다른 구성원은 <code>cat_pooled</code>뿐</strong>이다.
+      로컬 Δ <span class="num">+0.000294</span>(문턱의 0.08배)는 "비슷하게 좋으면서 다르게 틀린다"는
+      앙상블의 이상적 조건이다. → <strong>블록 3(S8)의 착수 조건이 충족됐다.</strong>
+    </div>
+    <div class="decision">
+      <strong>그런데 실행처는 로컬이다 — 측정해서 그렇게 정했다.</strong>
+      로컬 GPU가 <strong>Intel Arc</strong>라 CatBoost의 CUDA 경로가 없고
+      (<code>get_gpu_device_count() = 0</code>), Colab GPU는 CPU와 <strong>다른 모델을 만들어
+      재현 게이트를 깬다</strong>. M5 전체가 로컬 <strong>약 61분</strong>이다.
+    </div>
+    <div class="warn">
+      <strong>등록 예측 하나를 결과 이전에 계산해 뒀다 —
+      <code>1-NMAE</code> 경로만으로는 확정 채택이 불가능하다.</strong>
+      실효 문턱 <span class="num">0.005073</span>을 넘으려면
+      <code>ρ_e &lt; 0.70</code>이 필요한데 같은 데이터로 학습한 두 GBM에서 그럴 가능성은 낮다.
+      <strong>이 사이클이 실제로 재는 것은 FICR이 정산 밴드를 얼마나 건너오는가다.</strong>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>1. 실행처 판정 — 측정이 근거다</h2>
+    <p>전역 규약 8.2절의 라우팅 판정표는 <em>CatBoost <code>task_type="GPU"</code> → Colab Pro</em>다.
+    그 줄이 이 머신에서 발동하는지 <strong>기계적으로 적용하지 않고 쟀다.</strong></p>
+    <div class="scroll">
+    <table>
+      <tr><th>확인</th><th>명령</th><th>결과</th></tr>
+      <tr><td>GPU 종류</td><td><code>Win32_VideoController</code></td><td><strong>Intel(R) Arc(TM) Graphics</strong></td></tr>
+      <tr><td>CUDA 드라이버</td><td><code>nvidia-smi</code></td><td class="no">없음</td></tr>
+      <tr><td>CatBoost GPU 장치 수</td><td><code>get_gpu_device_count()</code></td><td class="no"><strong>0</strong></td></tr>
+      <tr><td>CPU 코어</td><td><code>os.cpu_count()</code></td><td class="ok"><strong>22</strong></td></tr>
+    </table>
+    </div>
+    <p>CatBoost의 GPU 경로는 <strong>CUDA 전용</strong>이다. Intel Arc로는 켜지지 않으므로
+    로컬에서 <code>task_type="GPU"</code>는 애초에 선택지가 아니다.</p>
+    <h2>CPU 경로의 실제 비용 — 제출 창 shape에서 측정</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>모델</th><th>1회 학습</th><th>비율</th></tr>
+      <tr><td><code>lgbm_pooled</code> (<code>n_estimators 800</code>)</td><td class="num">15.8 s</td><td class="num">1.00</td></tr>
+      <tr><td><code>cat_pooled</code> (<code>iterations 1500</code>)</td><td class="num">77.7 s</td><td class="num"><strong>4.92배</strong></td></tr>
+    </table>
+    </div>
+    <p><code>78,912행 × 551컬럼</code>. 노트북 15가 남긴 <span class="num">4.56</span>배와 같은 자리다.</p>
+    <div class="bad">
+      <strong>Colab으로 옮기면 속도가 아니라 재현이 깨진다.</strong>
+      CatBoost의 GPU 학습은 CPU와 <strong>같은 모델을 만들지 않는다</strong> —
+      <code>border_count</code> 기본값이 다르고(GPU 128 · CPU 254) 분할 탐색·부트스트랩 구현이 다르다.
+      이 저장소의 판정은 통제군을 <strong>float64 비트 단위 <span class="num">0.0</span></strong>으로
+      재현하는 데 걸려 있다(노트북 21 13.1절 · 18/18).
+      <br><br>
+      덧붙여 Colab 런타임의 vCPU는 로컬 22코어보다 적어 <strong>GPU를 안 쓰는 경로는 느려지고</strong>,
+      환경 핀(<code>pandas 3.0.3</code> · <code>sklearn 1.9.0</code>)이 갈리면 게이트가
+      <strong>조용히</strong> 통과한다.
+    </div>
+    <p><strong>재평가 트리거를 결과 이전에 값으로 고정했다</strong>(설계서 10 3.3절):
+    노트북 1회 실행 <strong>3시간</strong> 초과 / <code>cat</code> fold 1회 <strong>180초</strong> 초과 /
+    <strong>딥러닝 시계열 모델</strong> 도입 / 로컬에 CUDA GPU 생김.
+    <strong>속도가 트리거이지 "GPU가 있으니까"가 트리거가 아니다.</strong></p>
+  </div>
+
+  <div class="panel">
+    <h2>2. 후보 셋 — 무엇을 합치는가</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>#</th><th>후보</th><th>구성원</th><th>바꾸는 축</th><th>추가 학습</th></tr>
+      <tr><td><strong>E1</strong></td><td>시드 평균</td><td><code>lgbm_pooled</code> seed 42·43·44</td><td>시드</td><td class="num">48회</td></tr>
+      <tr><td><strong>E2</strong></td><td>모델 평균</td><td><code>lgbm</code> s42 + <code>cat</code> s42</td><td>모델 계열</td><td class="num">24회</td></tr>
+      <tr><td><strong>E3</strong></td><td>계층 평균</td><td><code>mean(E1)</code> : <code>cat</code> = 1:1</td><td>둘 다</td><td class="num"><strong>0회</strong></td></tr>
+    </table>
+    </div>
+    <p>피처셋·보정·하이퍼파라미터·학습 창은 <strong>전부 고정</strong>이다. 바뀌는 것은
+    <strong>같은 절차를 몇 번 돌려 평균하는가</strong> 하나다.</p>
+    <div class="decision">
+      <strong>단순 평균만 쓴다 — OOF에서 가중치를 fit하지 않는다.</strong>
+      이 저장소에는 <em>OOF에서 스칼라를 고르는 절차의 fold 전이율</em>이 실측돼 있다 —
+      <code>wide</code> 그리드가 <strong>fit에서 <span class="num">+0.001011</span></strong>,
+      <strong>아홉 fold에서 <span class="num">−0.001493</span></strong>으로
+      <strong>부호가 뒤집혔다</strong>(남은 비율 <span class="num">−0.38</span>배 · 설계서 07 12절).
+      가중치 fit은 자유도를 <code>K−1</code> 더하는 <strong>정확히 같은 모양의 위험</strong>이고,
+      단순 평균은 자유도 <code>0</code>이라 그 위험이 구조적으로 없다.
+    </div>
+    <div class="decision">
+      <strong>합치고 보정한다</strong> (구성원별로 보정한 뒤 평균하지 않는다).
+      <code>bias_metric</code>은 <code>clip(·,0,1)</code>을 동반하므로 순서가 결과를 바꾼다.
+      합치고 보정하는 쪽이 <strong>배포 경로와 같고</strong> 자유도가 <code>1</code>로 유지된다.
+      <strong>추가 학습은 0회</strong>다 — 이미 만든 OOF 예측을 다시 쓴다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>3. 등록 예측 — 식을 먼저 등록한다</h2>
+    <p><code>1-NMAE</code>의 이득은 <strong>계산할 수 있다.</strong> 구성원 <code>K</code>개의 오차가
+    등상관 <code>ρ_e</code>·등분산이고 결합정규이면 MAE가 아래 배수로 줄어든다.</p>
+    <pre>축소배수(K, ρ_e) = sqrt( (1 + (K-1)·ρ_e) / K )
+
+Δ(1-NMAE) ≈ NMAE_기준 × ( 1 − 축소배수 )     NMAE_기준 ≈ 0.127</pre>
+    <div class="scroll">
+    <table>
+      <tr><th><code>ρ_e</code></th><th>E2·E3 (K=2)</th><th>E1 (K=3)</th></tr>
+      <tr><td class="num">0.98</td><td class="num">+0.00064</td><td class="num">+0.00085</td></tr>
+      <tr><td class="num">0.95</td><td class="num">+0.00160</td><td class="num">+0.00213</td></tr>
+      <tr><td class="num">0.90</td><td class="num">+0.00322</td><td class="num">+0.00431</td></tr>
+      <tr><td class="num">0.85</td><td class="num">+0.00486</td><td>—</td></tr>
+      <tr><td class="num">0.80</td><td class="num">+0.00652</td><td>—</td></tr>
+    </table>
+    </div>
+    <div class="warn">
+      <strong>여기서 나오는 결론을 결과 이전에 적었다.</strong>
+      확정 채택의 실효 문턱은 순위 문턱 <span class="num">0.0036</span> + 조건 D 편향
+      <span class="num">0.001473</span> = <strong><span class="num">0.005073</span></strong>이다.
+      <code>total</code>은 성분의 절반씩만 받으므로, <code>Δ(FICR) = 0</code>이면
+      <code>Δ(1-NMAE) &gt; 0.0102</code>가 필요하고 그것은 <strong><code>ρ_e &lt; 0.70</code></strong>에 해당한다.
+      <br><br>
+      <strong>같은 데이터·같은 피처로 학습한 두 GBM의 오차 상관이 0.70 아래로 내려갈 가능성은 낮다.</strong>
+      그러므로 <code>1-NMAE</code> 경로만으로는 확정이 불가능하고, 이 사이클이 실제로 재는 것은
+      <strong><code>FICR</code>이 6%·8% 밴드를 얼마나 건너오는가</strong>다.
+    </div>
+    <p><strong><code>FICR</code>은 예측하지 않는다.</strong> 오차의 연속 함수가 아니라 밴드를 넘는 행의
+    <strong>개수</strong>로 결정되는 계단 함수이고, 식으로 예측할 수 없다.
+    <strong>못 하는 예측을 적으면 사전 등록이 장식이 된다</strong> — 대신 해석 밴드만 등록했다
+    (<code>&gt;+0.010</code> 확정 가능 / <code>+0.003~+0.010</code> 잠정 /
+    <code>±0.003</code> 무력 / <code>&lt;−0.003</code> 기전 반증).</p>
+  </div>
+
+  <div class="panel">
+    <h2>4. 채택 조건 A~F — 설계서 08 형식 승계</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>#</th><th>조건</th><th>실패 시</th></tr>
+      <tr><td><strong>A</strong></td><td>재현 게이트 — 통제군이 노트북 16·19·20·21 값을 절대차 <code>0.0</code>으로 재현</td><td><strong>중단</strong></td></tr>
+      <tr><td><strong>B</strong></td><td>부호 — <code>Δ(total)</code>이 아홉 fold <strong>전부 양수</strong></td><td>기각</td></tr>
+      <tr><td><strong>C</strong></td><td>크기 — 평균 <code>&gt; 0.0036</code> 확정 / <code>0~0.0036</code> 잠정</td><td>—</td></tr>
+      <tr><td><strong>D</strong></td><td>다중 비교 — <span class="num">0.001473</span>을 빼고 C를 다시 판정</td><td>확정 → 잠정</td></tr>
+      <tr><td><strong>E</strong></td><td>성분 — <code>Δ(1-NMAE)</code>가 아홉 fold 전부 음수인 경우가 아닐 것</td><td>기각</td></tr>
+      <tr><td><strong>F</strong></td><td>OOF 분할 민감도 — "3블록"과 "마지막 블록"에서 B·C·E 일치</td><td>기각</td></tr>
+    </table>
+    </div>
+    <div class="decision">
+      <strong>조건 B의 9/9는 앙상블에 대해 가혹한 문턱이 아니라 기전의 직접 검정이다.</strong>
+      M4에서는 피처 추가가 fold마다 다른 방향으로 작동할 수 있어 9/9가 가혹한 면이 있었다.
+      앙상블은 다르다 — 평균이 분산을 줄이는 것은 <code>ρ_e &lt; 1</code>이기만 하면 성립하는
+      <strong>대수적 성질</strong>이고 fold를 가리지 않는다. 기전이 실재하면 부호는 거의 전부 양수여야 한다.
+    </div>
+    <div class="warn">
+      <strong>잠정이면 운영을 옮기지 않는다 — 여기가 M4와 다르다.</strong>
+      설계서 08은 잠정이어도 프리셋을 옮겼다("되돌리기가 싸다"). 앙상블은 그렇지 않다 —
+      옮기면 이후 <strong>모든 학습·추론이 <code>K</code>배로 고정</strong>되고 남은 6일에서 되돌리기 어렵다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>5. 반증 조건 — 이것이 나오면 근거가 틀린 것이다</h2>
+    <p>설계서 07 12.2절 규칙대로 <strong>근거와 결말을 따로 채점</strong>하기 위해 먼저 적었다.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>#</th><th>관측</th><th>무엇이 틀린 것인가</th></tr>
+      <tr><td>1</td><td><code>Δ(1-NMAE)</code>가 식의 예측과 <strong>2배 이상</strong> 어긋남</td><td>결합정규·등분산·등상관 근사가 성립하지 않는다. <strong>결말이 맞아도 근거는 틀렸다고 적는다</strong></td></tr>
+      <tr><td>2</td><td><code>Δ(E1) &gt; Δ(E2)</code></td><td>"계열이 다르면 덜 닮는다"가 틀렸다. <strong>CatBoost를 쓴 판단 자체를 다시 적는다</strong></td></tr>
+      <tr><td>3</td><td><code>Δ(E3)</code>가 <code>[max(Δ(E1),Δ(E2)), Δ(E1)+Δ(E2)]</code> 밖</td><td>4.5절 (b)의 부등식이 틀렸다</td></tr>
+      <tr><td>4</td><td><code>Δ(total) &gt; 0</code>인데 <code>Δ(1-NMAE)</code> 9/9 음수</td><td>분산 감소 기전으로 설명되지 않는다 — 분산이 줄면 <code>1-NMAE</code>는 오를 수밖에 없다</td></tr>
+      <tr><td>5</td><td><code>ρ_e &lt; 0.70</code></td><td>3절 "낮다"는 판단이 틀렸다</td></tr>
+    </table>
+    </div>
+    <p><strong>예상 결말도 적어 뒀다 — 둘째 칸(잠정)이 가장 그럴듯하다.</strong>
+    확정도 기각도 아니다. 이 표는 판정이 아니라 <strong>예상이 빗나갔을 때 그것을 기록하기 위해</strong> 있다.</p>
+  </div>
+
+  <div class="panel">
+    <h2>6. 비용과 블록 분할</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>재료</th><th>모델</th><th>학습</th><th>1회</th><th>소계</th></tr>
+      <tr><td>통제군 (재현 게이트)</td><td><code>lgbm</code> s42</td><td class="num">24</td><td class="num">19.1 s</td><td class="num">458 s</td></tr>
+      <tr><td>E1 재료</td><td><code>lgbm</code> s43·s44</td><td class="num">48</td><td class="num">19.1 s</td><td class="num">917 s</td></tr>
+      <tr><td>E2 재료</td><td><code>cat</code> s42</td><td class="num">24</td><td class="num">94 s</td><td class="num">2,255 s</td></tr>
+      <tr><td>E3</td><td>—</td><td class="num"><strong>0</strong></td><td>—</td><td class="num"><strong>0</strong></td></tr>
+      <tr><td colspan="2"><strong>합계</strong></td><td class="num"><strong>96회</strong></td><td></td><td class="num"><strong>3,631 s ≈ 61분</strong></td></tr>
+    </table>
+    </div>
+    <p>설계서 08 12.1절의 <strong>첫 arm 가산 1.5~2배</strong>를 얹어 <strong>70~90분</strong>으로 잡는다.
+    <strong>재평가 트리거 1(3시간)에 걸리지 않는다.</strong></p>
+    <div class="scroll">
+    <table>
+      <tr><th>블록</th><th>내용</th><th>상태</th></tr>
+      <tr><td><strong>1</strong></td><td>설계서 10 사전 등록 + 실행처 판정 + Colab 가이드</td><td class="ok"><strong>완료 (이번 블록)</strong></td></tr>
+      <tr><td>2</td><td><code>CatBoostPooledBundle</code> 배관 — <code>gbm.py</code> + <code>train.py</code>/<code>inference.py</code> + 테스트</td><td>다음</td></tr>
+      <tr><td>3</td><td>노트북 22 — 재현 게이트 + E1·E2·E3 측정 (96회 · 70~90분)</td><td>대기</td></tr>
+      <tr><td>4</td><td>판정 반입 — 조건 A~F 채점 + 설계서 10 실측 절</td><td>대기</td></tr>
+      <tr><td>5</td><td><strong>발표 · Short Research Paper</strong> (설계서 04 8절)</td><td>대기 — <strong>마감에 걸린다</strong></td></tr>
+    </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>7. S8을 낼 것인가 — 배관이 싸져도 별개 판단이다</h2>
+    <p>블록 2가 끝나면 S8은 전체 창 학습 1회 + 추론만 남는다. <strong>그래도 자동으로 내지 않는다.</strong>
+    설계서 09 13.5절이 S7을 부호 검정에서 뺀 근거("<span class="num">0.05σ</span> 크기의 부호는
+    예측이 아니다")는 일반적인 선을 함의하지만 값으로 적히지 않았다. <strong>여기서 적었다.</strong></p>
+    <div class="scroll">
+    <table>
+      <tr><th>제출</th><th><code>d = |Δlocal|/σ</code></th><th><code>Φ(d)</code> 부호 적중 확률</th><th>자격</th></tr>
+      <tr><td>S5</td><td class="num">0.71</td><td class="num">0.761</td><td class="ok">통과</td></tr>
+      <tr><td>S6</td><td class="num">0.33</td><td class="num">0.629</td><td class="ok">통과</td></tr>
+      <tr><td>S7</td><td class="num">0.05</td><td class="num">0.520</td><td class="no">미달</td></tr>
+      <tr><td><strong>S8</strong></td><td class="num"><strong>0.14</strong></td><td class="num"><strong>0.556</strong></td><td class="no"><strong>미달</strong></td></tr>
+    </table>
+    </div>
+    <p><strong>자격선 <code>Φ(d) ≥ 0.60</code>(즉 <code>d ≥ 0.253</code>)을 결과 이전에 고정했다.</strong></p>
+    <div class="decision">
+      <strong>이 선을 지금 정하는 것이 정당한 이유.</strong> S8의 Public은 아직 존재하지 않으므로
+      이 선을 S8의 결과에 맞출 수 없다. S5·S6·S7은 이미 나왔으나 <strong><span class="num">0.05</span>와
+      <span class="num">0.33</span> 사이 어디를 잘라도 셋의 분류는 바뀌지 않는다</strong> —
+      즉 이 선이 실제로 결정하는 것은 <strong>S8 하나</strong>이고 그것은 아직 관측되지 않았다.
+    </div>
+    <p><strong>따라서 S8의 남는 값어치는 증폭 검정 하나다.</strong> 그리고 M10이 이미 셋을 재서 셋 다
+    증폭이 아니었다. <strong>넷째 관측의 한계 효용은 낮다</strong> →
+    <strong>S8을 블록 5(발표·SRP)보다 먼저 하지 않는다.</strong></p>
+  </div>
+
+  <div class="panel">
+    <h2>8. 산출물</h2>
+    <ul>
+      <li><code>docs/design/10-fold-oof-ensemble.md</code> — <strong>신설.</strong> M5 사전 등록 11절</li>
+      <li><code>docs/guides/colab-pro-vscode-runtime.md</code> — <strong>신설.</strong>
+      "VS Code에서 Colab Pro를 쓸 수 있는가"에 대한 판정과 절차. 다음에 같은 질문이 왔을 때
+      문서를 다시 읽지 않고 답할 수 있도록 <strong>판단 순서</strong>까지 남겼다</li>
+      <li><code>docs/design/04-final-solution-blueprint.md</code> — M5·M10 상태 갱신 + 결정 로그 3건</li>
+      <li><code>docs/design/README.md</code> · <code>docs/README.md</code> — 인덱스 갱신</li>
+    </ul>
+    <h2>검증</h2>
+    <ul>
+      <li><code>pytest -q</code> — <strong class="ok">493 passed</strong> (기준선 유지 · 문서 전용 블록이라 신규 없음)</li>
+      <li><code>check_notebook_integrity.py</code> — <strong class="ok">22개 통과</strong> · 실행 대기 <strong>0개</strong></li>
+      <li>비용 측정 — 제출 창 shape에서 <code>lgbm</code> <span class="num">15.8 s</span> ·
+      <code>cat</code> <span class="num">77.7 s</span> 실측. 노트북 15의 <span class="num">4.56</span>배와 정합</li>
+      <li>문서의 계산값 전부 재검산 — 축소배수표 · 실효 문턱 <span class="num">0.005073</span> ·
+      <code>ρ_e</code> 임계 <span class="num">0.693</span> · <code>Φ(d)</code> 넷 · 비용 합계 <span class="num">3,631 s</span></li>
+    </ul>
+    <div class="bad">
+      <strong>GitHub Actions는 flagged라 404이고 CI가 돌지 않는다.</strong> check run 0건이 정상이며
+      기다리지 않는다. <strong>로컬 검증이 유일한 게이트</strong>다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>9. 미해결 — 최종 채점 파일</h2>
+    <div class="bad">
+      <strong>대회 사이트의 최종 채점은 지금 S7이다.</strong> ledger는 S3(<code>1511550</code>)를
+      <code>True</code>로 유지 중이라 <strong>둘이 어긋나 있다.</strong>
+      <br><br>
+      <strong>2026-08-07 사용자 판단</strong>: 지금 되돌려도 이후 제출이 있으면 자동 선택이 다시
+      발동하므로 <strong>마감 직전에 한 번 되돌린다.</strong> 그 판단을 따르되 절차를 설계서 10 11절에 박았다 —
+      <strong>마지막 제출 이후, 마감(2026-08-14 10:00 KST) 전.</strong>
+      <br><br>
+      되돌리지 않으면 최종 채점이 <code>P1d</code> 피처셋 위에서 이뤄진다.
+      <code>P1d</code>는 로컬에서 통제군과 <strong>구분되지 않고</strong>(<span class="num">0.05σ</span>)
+      Public 우위는 <strong><span class="num">0.094σ</span></strong>다 — 설계서 09 16.3절이 그것을 잡음으로 증명했다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>10. 다음</h2>
+    <ul>
+      <li><strong>블록 2 — <code>CatBoostPooledBundle</code> 배관.</strong>
+      <code>gbm.py</code> 분기 + <code>train.py</code>/<code>inference.py</code> + 테스트.
+      게이트: 기본 실행이 오늘 이전과 <strong>바이트 단위로 같을 것</strong> ·
+      <code>DEFAULT_MODEL_TYPE</code>은 <code>lgbm_pooled</code> 그대로 ·
+      프리셋 4종 sha256 불변 · <code>hybrid_runtime.DEFAULT_PINS</code>에
+      <strong><code>catboost 1.2.10</code> 추가</strong>(지금 목록에 없어 버전이 바뀌어도 게이트가 조용히 통과한다)</li>
+      <li><strong>PR #12가 아직 열려 있다.</strong> 이 브랜치는 그 위에 쌓았다 —
+      설계서 10이 09 16절을 인용하기 때문이다. <strong>#12를 먼저 머지</strong>해야 이 PR의 diff가 깨끗하다</li>
+      <li><strong>블록 5(발표·SRP)가 마감에 걸린다.</strong> 블록 2~4가 3세션이면 2~3세션이 남는다</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
