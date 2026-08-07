@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM 노트북 20 판정 — P1 물리·공간 피처 기각 (M4)</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  .num { font-variant-numeric:tabular-nums; }
+  .ok { color:var(--done); }
+  .no { color:var(--bad); }
+  .chart { background:#0b0d11; border:1px solid var(--border); border-radius:8px; margin:14px 0 6px; }
+  .cap { color:var(--muted); font-size:.85rem; margin:0 0 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>노트북 20 판정 — 세 arm이 전부 부호에서 떨어졌다</h1>
+  <div class="sub">2026-08-07 KST · M4 판정 반입(설계서 08 9절 8·9·11번) · 브랜치 <code>feature/dev-dongwon05253-notebook-20-verdict</code> · 마감까지 약 <strong>7일</strong></div>
+
+  <div class="panel">
+    <h2>결론부터</h2>
+    <div class="bad">
+      <strong>(A) 통제군 <code>spatial_idw2_all_group</code>(550 피처)을 유지한다. 물리 피처를 얹지 않는다.</strong>
+      세 arm 모두 조건 <strong>B(부호)</strong>에서 실패했고 — <code>Δ(total)</code> 양수 fold가
+      <strong>1/9 · 3/9 · 3/9</strong> — 설계서 06 5.4절 <strong>셋째 칸</strong>이다.
+      <strong>제출하지 않는다.</strong> 통과한 arm이 없어 잴 가설이 없다.
+    </div>
+    <p>사용자가 로컬 22코어에서 노트북 20을 실행했다 — <strong>판정용 학습 96회 · 2,257초</strong>,
+    진단 4회 · 127초, 에러 셀 0개. 이 세션이 한 일은 그 출력을 판정으로 확정하고 설계서에 반입한 것이다.
+    <strong>이 세션의 학습도 0회</strong>이고 전부 <strong>로컬</strong>이다(문서 편집과 pytest뿐).</p>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>산출물</th><th>내용</th></tr></thead>
+      <tbody>
+        <tr><td><code>notebooks/20_physical_feature_lab.ipynb</code></td><td>실행 출력 포함 커밋(1.11 MB · 코드 셀 20/20 실행 · 그림 8장) · Decision Box ㉛ 「실행 결과」 작성</td></tr>
+        <tr><td><code>notebooks/pending_execution.txt</code></td><td>20번 줄 삭제 — <strong>등록부는 양방향 계약</strong>이라 실행이 끝났는데 남겨 두면 무결성 검사가 실패한다</td></tr>
+        <tr><td><a href="../../../docs/design/04-final-solution-blueprint.md">설계서 04</a> 7.1절</td><td>M4 행을 <strong>완료 — 얹지 않음</strong>으로 갱신 + 결과 문단 신설</td></tr>
+        <tr><td><a href="../../../docs/design/06-preprocessing-guardrails.md">설계서 06</a> 5.4절</td><td>판정표에 arm 3행 추가 + 「희석은 부호로 나타난다」 문단</td></tr>
+        <tr><td><a href="../../../docs/design/08-physical-spatial-features.md">설계서 08</a></td><td>헤더 판정 시각 · 0절 실측 행 · 6절 「결과 대조」 신설 · 9절 진행 실적 · 12.1절 시간 실측 · 결정 로그 15~18</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <h2>조건 A~F — 결과 이전에 등록된 표를 한 글자도 고치지 않았다</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>조건</th><th>하는 일</th><th>판정</th><th>실측</th></tr></thead>
+      <tbody>
+        <tr><td><strong>A</strong> 재현</td><td>게이트</td><td class="ok">통과</td><td class="num">노트북 16·19와 아홉 fold 6자리 절대차 <strong>0.0</strong> · 정밀 대조 최대차 <code>3.469e-18</code>(허용 1 ULP <code>2.3e-16</code>) · 27개 중 22개는 정확히 0</td></tr>
+        <tr><td><strong>B</strong> 부호</td><td>기각선</td><td class="no"><strong>세 arm 전부 실패</strong></td><td class="num">양수 fold <strong>1/9 · 3/9 · 3/9</strong> · 창 단위 1/6 · 1/6 · 2/6 · <code>Δ = 0</code>인 fold 없음</td></tr>
+        <tr><td><strong>C</strong> 크기</td><td>등급</td><td>등급 없음</td><td class="num">Δ 평균이 전부 음수 — 문턱 <code>0.0036</code>의 <strong>−0.51 · −0.33 · −0.19배</strong></td></tr>
+        <tr><td><strong>D</strong> 다중 비교</td><td>등급</td><td>뺄 대상 없음</td><td>채택 후보가 없어 <code>−0.001473</code>을 적용할 arm이 없다</td></tr>
+        <tr><td><strong>E</strong> 성분</td><td>기각선</td><td class="ok">세 arm 전부 통과</td><td class="num"><code>Δ(1-NMAE)</code> 음수 8/9 · 8/9 · 5/9 — 아홉 전부 음수인 arm이 없다</td></tr>
+        <tr><td><strong>F</strong> 민감도</td><td>기각선</td><td class="ok">세 arm 전부 통과</td><td class="num">3블록 ↔ 마지막 블록에서 B·C·E 판정 일치 · Δ 평균 차이 문턱의 0.09~0.12배</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="decision">
+      <strong>조건 A가 통과했다는 것이 나머지를 읽을 수 있게 만든 전제다.</strong> 통제군 아홉 fold가
+      노트북 16·19의 기록과 <strong>6자리 절대차 0.0</strong>으로 재현됐으므로, arm과 통제군의 차이는
+      <strong>피처에서 왔지 배관에서 오지 않았다</strong>. 실패했다면 38분이 판정 없이 소모됐을 것이다.
+    </div>
+
+    <h2>fold별 <code>Δ(total)</code> — 이기는 fold가 거의 없다</h2>
+    <svg class="chart" viewBox="0 0 950 278" width="100%" role="img" aria-label="fold별 Δ(total) 막대 그래프. 세 arm 모두 대부분의 fold에서 음수다">
+      <text x="20" y="24" fill="#e6e9ef" font-size="14" font-family="Segoe UI">Δ(total) = score(arm) − score(통제군) · 아홉 fold · OOF 3블록</text>
+      <text x="20" y="42" fill="#8b93a7" font-size="11" font-family="Segoe UI">순위 문턱 +0.0036은 이 축 위쪽 바깥에 있다 — 어느 막대도 근처에 가지 않는다</text>
+      <g font-family="Segoe UI">
+      <line x1="72" y1="112.0" x2="878" y2="112.0" stroke="#8b93a7" stroke-width="1.2"/>
+      <text x="122.1" y="236" text-anchor="middle" font-size="11" fill="#8b93a7">F0</text>
+      <rect x="89.1" y="112.0" width="20" height="12.3" fill="#4c72b0" rx="1.5"/>
+      <rect x="112.1" y="112.0" width="20" height="1.1" fill="#dd8452" rx="1.5"/>
+      <rect x="135.1" y="112.0" width="20" height="26.2" fill="#55a868" rx="1.5"/>
+      <text x="210.3" y="236" text-anchor="middle" font-size="11" fill="#8b93a7">F1</text>
+      <rect x="177.3" y="112.0" width="20" height="92.8" fill="#4c72b0" rx="1.5"/>
+      <rect x="200.3" y="105.7" width="20" height="6.3" fill="#dd8452" rx="1.5"/>
+      <rect x="223.3" y="112.0" width="20" height="51.2" fill="#55a868" rx="1.5"/>
+      <text x="298.6" y="236" text-anchor="middle" font-size="11" fill="#8b93a7">F2</text>
+      <rect x="265.6" y="112.0" width="20" height="40.4" fill="#4c72b0" rx="1.5"/>
+      <rect x="288.6" y="112.0" width="20" height="60.5" fill="#dd8452" rx="1.5"/>
+      <rect x="311.6" y="112.0" width="20" height="26.7" fill="#55a868" rx="1.5"/>
+      <text x="386.8" y="236" text-anchor="middle" font-size="11" fill="#8b93a7">F3</text>
+      <rect x="353.8" y="112.0" width="20" height="95.6" fill="#4c72b0" rx="1.5"/>
+      <rect x="376.8" y="112.0" width="20" height="87.7" fill="#dd8452" rx="1.5"/>
+      <rect x="399.8" y="108.4" width="20" height="3.6" fill="#55a868" rx="1.5"/>
+      <text x="475.0" y="236" text-anchor="middle" font-size="11" fill="#8b93a7">F4</text>
+      <rect x="442.0" y="84.2" width="20" height="27.8" fill="#4c72b0" rx="1.5"/>
+      <rect x="465.0" y="112.0" width="20" height="88.4" fill="#dd8452" rx="1.5"/>
+      <rect x="488.0" y="75.7" width="20" height="36.3" fill="#55a868" rx="1.5"/>
+      <text x="563.2" y="236" text-anchor="middle" font-size="11" fill="#8b93a7">F5</text>
+      <rect x="530.2" y="112.0" width="20" height="73.1" fill="#4c72b0" rx="1.5"/>
+      <rect x="553.2" y="112.0" width="20" height="61.6" fill="#dd8452" rx="1.5"/>
+      <rect x="576.2" y="112.0" width="20" height="6.6" fill="#55a868" rx="1.5"/>
+      <text x="651.4" y="236" text-anchor="middle" font-size="11" fill="#8b93a7">F6</text>
+      <rect x="618.4" y="112.0" width="20" height="31.4" fill="#4c72b0" rx="1.5"/>
+      <rect x="641.4" y="59.4" width="20" height="52.6" fill="#dd8452" rx="1.5"/>
+      <rect x="664.4" y="111.9" width="20" height="0.8" fill="#55a868" rx="1.5"/>
+      <text x="739.7" y="236" text-anchor="middle" font-size="11" fill="#8b93a7">F7</text>
+      <rect x="706.7" y="112.0" width="20" height="53.7" fill="#4c72b0" rx="1.5"/>
+      <rect x="729.7" y="112.0" width="20" height="50.0" fill="#dd8452" rx="1.5"/>
+      <rect x="752.7" y="112.0" width="20" height="39.4" fill="#55a868" rx="1.5"/>
+      <text x="827.9" y="236" text-anchor="middle" font-size="11" fill="#8b93a7">F8</text>
+      <rect x="794.9" y="112.0" width="20" height="28.3" fill="#4c72b0" rx="1.5"/>
+      <rect x="817.9" y="81.4" width="20" height="30.6" fill="#dd8452" rx="1.5"/>
+      <rect x="840.9" y="112.0" width="20" height="39.5" fill="#55a868" rx="1.5"/>
+      <text x="66" y="68.0" text-anchor="end" font-size="10.5" fill="#8b93a7">+0.002</text>
+      <line x1="72" y1="64.0" x2="878" y2="64.0" stroke="#2a2f3a" stroke-width="1" stroke-dasharray="3 4"/>
+      <text x="66" y="116.0" text-anchor="end" font-size="10.5" fill="#8b93a7">0</text>
+      <text x="66" y="164.0" text-anchor="end" font-size="10.5" fill="#8b93a7">−0.002</text>
+      <line x1="72" y1="160.0" x2="878" y2="160.0" stroke="#2a2f3a" stroke-width="1" stroke-dasharray="3 4"/>
+      <text x="66" y="212.0" text-anchor="end" font-size="10.5" fill="#8b93a7">−0.004</text>
+      <line x1="72" y1="208.0" x2="878" y2="208.0" stroke="#2a2f3a" stroke-width="1" stroke-dasharray="3 4"/>
+      </g>
+      <g font-family="Segoe UI" font-size="11.5">
+        <rect x="300" y="256" width="11" height="11" fill="#4c72b0" rx="2"/><text x="317" y="266" fill="#c9d1d9">P1a 전단·hub</text>
+        <rect x="425" y="256" width="11" height="11" fill="#dd8452" rx="2"/><text x="442" y="266" fill="#c9d1d9">P1b 밀도·풍력밀도</text>
+        <rect x="580" y="256" width="11" height="11" fill="#55a868" rx="2"/><text x="597" y="266" fill="#c9d1d9">P1c source spread</text>
+      </g>
+    </svg>
+    <p class="cap">범례는 축 밖 아래에 뒀다(노트북 19의 흠을 반복하지 않는 규약). 양수 막대는 스물일곱 개 중 <strong>일곱 개</strong>뿐이고, 가장 큰 것(<code>P1b</code>·F6 <code>+0.002193</code>)도 문턱의 0.61배다.</p>
+
+    <div class="scroll">
+    <table>
+      <thead><tr><th>arm</th><th>새 컬럼</th><th>Δ 평균</th><th>Δ 최소</th><th>Δ 최대</th><th>부호 (fold · 창)</th><th>판정</th></tr></thead>
+      <tbody>
+        <tr><td><code>P1a</code> 전단·hub-height</td><td class="num">35</td><td class="num no"><strong>−0.001851</strong></td><td class="num">−0.003983</td><td class="num">+0.001158</td><td class="num">1/9 · 1/6</td><td>셋째 칸</td></tr>
+        <tr><td><code>P1b</code> 밀도·풍력밀도</td><td class="num">28</td><td class="num no"><strong>−0.001203</strong></td><td class="num">−0.003685</td><td class="num">+0.002193</td><td class="num">3/9 · 1/6</td><td>셋째 칸</td></tr>
+        <tr><td><code>P1c</code> source spread</td><td class="num">8</td><td class="num no"><strong>−0.000692</strong></td><td class="num">−0.002135</td><td class="num">+0.001514</td><td class="num">3/9 · 2/6</td><td>셋째 칸</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <h2>M9와 지는 방식이 달랐다 — 두 성분을 같이 잃었다</h2>
+    <p>M9(<code>wide</code> 그리드)는 <code>Δ(1-NMAE)</code>를 팔아 <code>Δ(FICR)</code>을 샀는데 순증이 없는
+    거래였다. M4는 <strong>두 성분이 모두 평균 음수</strong>다 — 판 것도 산 것도 없다.</p>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>arm</th><th>Δ(1-NMAE) 평균</th><th>Δ(FICR) 평균</th><th>Δ(total) 평균</th><th>손실 중 FICR 몫</th></tr></thead>
+      <tbody>
+        <tr><td><code>P1a</code></td><td class="num">−0.000529</td><td class="num">−0.003173</td><td class="num">−0.001851</td><td class="num">85.7%</td></tr>
+        <tr><td><code>P1b</code></td><td class="num">−0.000325</td><td class="num">−0.002081</td><td class="num">−0.001203</td><td class="num">86.5%</td></tr>
+        <tr><td><code>P1c</code></td><td class="num">−0.000081</td><td class="num">−0.001304</td><td class="num">−0.000692</td><td class="num">94.2%</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="warn">
+      <strong>조건 E가 "통과"로 찍히는 것을 우호적으로 읽으면 안 된다.</strong> E는 <strong>한쪽 성분만
+      파는 거래</strong>를 잡는 게이트이고, 양쪽을 같이 잃는 경우는 B가 잡는다. 두 게이트가 서로 다른
+      실패 모드를 맡고 있다는 것이 이번에 확인됐다 — <strong>E만 있었다면 세 arm이 전부 통과로 보였을
+      것이다.</strong>
+    </div>
+
+    <h2>예상과의 대조 — 결말은 맞고 근거는 반쯤 틀렸다</h2>
+    <p>설계서 08 6절이 <strong>결과 이전에</strong> 예상과 반증 조건을 적어 뒀다. M9 12.2절이
+    "결말은 맞았고 근거는 틀렸다"를 남긴 뒤로 <strong>결말과 근거를 따로 채점하는 것</strong>이 규약이다.</p>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>항목</th><th>사전 등록</th><th>실측</th><th>판정</th></tr></thead>
+      <tbody>
+        <tr><td>결말</td><td>세 arm 모두 셋째 칸 · 통제군 유지</td><td>같음</td><td class="ok"><strong>맞았다</strong></td></tr>
+        <tr><td>Δ 평균 구간</td><td class="num">세 arm 모두 <code>[−0.002, +0.003]</code></td><td class="num">−0.001851 · −0.001203 · −0.000692</td><td class="ok"><strong>맞았다</strong></td></tr>
+        <tr><td>부호</td><td class="num">5/9 ~ 7/9에서 흔들림</td><td class="num"><strong>1/9 · 3/9 · 3/9</strong></td><td class="no"><strong>틀렸다</strong> — 훨씬 아래다</td></tr>
+        <tr><td>arm 순서</td><td><code>P1a</code> &gt; <code>P1c</code> &gt; <code>P1b</code></td><td><code>P1c</code> &gt; <code>P1b</code> &gt; <code>P1a</code></td><td class="no"><strong>틀렸다</strong> — 거의 뒤집혔다</td></tr>
+        <tr><td>근거 2 (자릿수가 다르다)</td><td>S1→S2의 <code>+0.014210</code>과 다르다</td><td class="num">절댓값 최대 0.001851 = 그 <strong>0.130배</strong></td><td class="ok"><strong>맞았다</strong></td></tr>
+        <tr><td>근거 3 (트리가 카브한다)</td><td><code>P1a</code>가 통과하면 틀린 것</td><td><code>P1a</code> 미통과</td><td><strong>반증되지 않음</strong></td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <h2>반증 조건이 하나 발동했다 — 희석이다</h2>
+    <p>6절이 미리 적어 둔 셋 중 <strong>"세 arm이 전부 음수 평균이면 근거 1·2가 아니라 희석이 지배한
+    것"</strong>이 그대로 걸렸다. 근거 1(새 정보가 0이다)·2(자릿수가 다르다)는 <code>Δ</code>의
+    <strong>절댓값이 작을 것</strong>을 예측하지, <strong>부호가 계통적으로 음수일 것</strong>을 예측하지
+    않는다. 실제로 나온 것은 후자다.</p>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>arm</th><th>새 컬럼</th><th>게이트 창 gain 점유율</th><th>실제로 쓰인 컬럼</th><th>Δ(total) 평균</th></tr></thead>
+      <tbody>
+        <tr><td><code>P1a</code></td><td class="num">35</td><td class="num">32.43%</td><td class="num ok">35/35</td><td class="num">−0.001851</td></tr>
+        <tr><td><code>P1b</code></td><td class="num">28</td><td class="num"><strong>45.56%</strong></td><td class="num ok">28/28</td><td class="num">−0.001203</td></tr>
+        <tr><td><code>P1c</code></td><td class="num">8</td><td class="num">0.57%</td><td class="num ok">8/8</td><td class="num"><strong>−0.000692</strong></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="decision">
+      <strong>"안 썼다"가 아니라 "썼는데 표본 밖에서 도움이 안 됐다"이다.</strong> 새 컬럼은 세 arm 모두
+      <strong>100% 사용</strong>됐고 <code>P1b</code>는 게이트 창 gain의 <strong>45.6%</strong>를 가져갔는데,
+      가장 적게 쓴 <code>P1c</code>(0.57%)가 <strong>가장 덜 잃었다.</strong> 예측 발산도 0인 창이 하나도
+      없다(창별 <code>max |pred(arm) − pred(통제군)|</code>가 2,352~5,433 kWh). 트리는 새 좌표계를 학습 창
+      안에서 붙잡지만 그 이득이 fold를 건너지 못한다.
+    </div>
+    <p>설계서 08 1.1절이 결과 이전에 적은 <strong>"상한은 트리가 못 만드는 형태의 크기뿐"</strong>은
+    <strong>상한을 말했지 하한을 말하지 않았다.</strong> 실제 결과는 상한이 아니라 <strong>음의 영역</strong>이었고,
+    그 차이를 만든 것이 희석이다. <code>colsample_bytree</code>를 피처 수에 맞춰 바꾸지 않기로 한 사전 등록
+    (설계서 08 11절)이 이 관찰을 읽을 수 있게 만든 조건이다 — 바꿨다면 희석과 정규화가 섞여 구분되지 않았다.</p>
+
+    <h2>진단 — 판정에 넣지 않지만 기록한다</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>진단</th><th>실측</th><th>읽는 법</th></tr></thead>
+      <tbody>
+        <tr><td>fit 이득 ↔ fold 이득 (창 단위 상관)</td><td class="num">P1a <strong>+0.149</strong> · P1b <strong>−0.448</strong> · P1c <strong>+0.488</strong></td><td>M9의 역관계는 <strong>arm 축에서 재현되지 않았다</strong>(셋 중 하나만 음수). 표본이 창 여섯이라 어느 쪽으로도 결론을 내지 않는다</td></tr>
+        <tr><td>보정 <code>b</code>의 이동</td><td class="num"><code>|b|</code>가 줄어든 창 <strong>1/6 · 0/6 · 2/6</strong> (차이 전부 ±0.004 이내)</td><td>물리 피처가 <strong>평가 행 필터 편향(06 5.5절)을 건드리지 못했다</strong></td></tr>
+        <tr><td>비채점 구간의 대가</td><td class="num">NMAE 증가율 <strong>+1.3% · +1.0% · +1.1%</strong></td><td>M7의 채점 대상 정렬(<strong>+192.3%</strong>)과 자릿수가 다르다 — 비채점 구간을 팔아 점수를 산 것이 아니다</td></tr>
+        <tr><td>전 행 반사실 total</td><td class="num">−0.002214 · −0.001462 · −0.001044</td><td>채점 total과 <strong>같은 방향</strong>이다. 채점 규칙 때문에 손해로 보이는 것이 아니라 <strong>전 구간에서 실제로 나빠졌다</strong></td></tr>
+        <tr><td>hub-height ↔ 실측 설비이용률</td><td class="num">LDAPS <strong>+0.18 ~ +0.23</strong> · GFS <strong>−0.16 ~ −0.22</strong></td><td>이상화된 출력곡선 가정 위의 값이며 판정에 들어가지 않는다. 발표에서 <strong>"무엇을 못 했다"</strong>로 말할 자리다</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <h2>설계서의 흠 하나가 실측으로 확정됐다 — 그래도 고치지 않았다</h2>
+    <div class="warn">
+      설계서 08 3.1절은 <code>alpha</code> clip <code>[-0.3, +0.6]</code>의 근거로 <strong>"실측 1~99%
+      구간을 덮되 꼬리를 자른다"</strong>고 적었다. 가드를 적용해 다시 재면 LDAPS 1~99%는
+      <strong><code>−0.442</code> ~ <code>+0.532</code></strong>이고 <strong>하한 <code>−0.3</code>은 하위 1%를
+      자른다</strong> — "덮되"가 성립하지 않는다. 작성 세션의 예고가 실행에서 확정됐다.
+    </div>
+    <p><strong>결과를 본 뒤이므로 더더욱 바꾸지 않았다.</strong> clip은 결과 이전에 고정된 값이고,
+    fold 성적을 본 뒤 조정하는 것은 노트북 15 ㉔·설계서 08 11절이 명시적으로 금지한 행위다.
+    대신 <strong>실제로 잘리는 비율</strong>(LDAPS 하한 1.8% · 상한 0.7%)을 노트북 표에 남기고,
+    설계서 결정 로그 17번에 <strong>"정당화 문장이 실측과 어긋났으나 값은 고치지 않았다"</strong>를 적었다.
+    정당화가 틀린 것과 값을 고치는 것은 다른 문제다.</p>
+
+    <h2>계산 비용 — 예상의 1.46배였고 어긋난 곳은 arm이 아니었다</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>단계</th><th>피처</th><th>학습</th><th>예상(12.1절)</th><th>실측</th><th>실측/예상</th></tr></thead>
+      <tbody>
+        <tr><td>통제군</td><td class="num">550</td><td class="num">24</td><td class="num">374 s</td><td class="num"><strong>696 s</strong></td><td class="num no"><strong>1.86배</strong></td></tr>
+        <tr><td><code>P1a</code></td><td class="num">585</td><td class="num">24</td><td class="num">398 s</td><td class="num">584 s</td><td class="num">1.47배</td></tr>
+        <tr><td><code>P1b</code></td><td class="num">578</td><td class="num">24</td><td class="num">393 s</td><td class="num">506 s</td><td class="num">1.29배</td></tr>
+        <tr><td><code>P1c</code></td><td class="num">558</td><td class="num">24</td><td class="num">379 s</td><td class="num">471 s</td><td class="num">1.24배</td></tr>
+        <tr><td><strong>합계</strong></td><td></td><td class="num"><strong>96</strong></td><td class="num">1,544 s</td><td class="num"><strong>2,257 s</strong></td><td class="num">1.46배</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p><strong>피처가 가장 적은 통제군이 가장 오래 걸렸다</strong> — outer pooled 평균 51.6초로 arm들
+    (26.8 · 30.6 · 27.9초)의 2배 가까이다. 피처 수로 설명되지 않으므로 <strong>첫 arm이 치르는 비용</strong>
+    (원자료 로드 · 파이프라인 워밍업 · OS 캐시)으로 본다. M9 실측을 피처 수에 비례 환산한 모델은
+    <strong>arm 간 상대 비용은 맞혔고 절대 시간은 낮게 잡았다</strong> — 다음 랩 노트북에는
+    <strong>첫 arm에 1.5~2배 가산</strong>을 붙인다.</p>
+
+    <h2>검증</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>게이트</th><th>결과</th><th>비고</th></tr></thead>
+      <tbody>
+        <tr><td><code>python -m pytest -q</code></td><td class="ok">490 passed (112s)</td><td>기준선 유지 — 코드를 건드리지 않았다(노트북 출력과 문서만 바뀌었다)</td></tr>
+        <tr><td><code>python scripts/check_notebook_integrity.py</code></td><td class="ok">21개 통과 · <strong>실행 대기 0개</strong></td><td>20번이 <code>missing_execution 0</code>인데 등록부에 남아 있으면 <strong>실패로 낸다</strong> — 줄을 지운 것이 이 검사를 통과시킨다</td></tr>
+        <tr><td>노트북 JSON 왕복</td><td class="ok">바이트 동일 확인 후 편집</td><td><code>indent=1</code>·<code>ensure_ascii=False</code>·<code>newline=""</code>로 다시 써서 <strong>CR 0개</strong> · diff가 셀 하나로만 잡힌다</td></tr>
+        <tr><td>실행 출력 보존</td><td class="ok">코드 셀 20/20 · 그림 8장 · 에러 0</td><td>2026-08-04 노트북 17 출력 소실 사고의 재발 방지가 <code>pending_execution.txt</code> 등록의 원래 목적이었다</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="bad">
+      <strong>GitHub Actions는 flagged 상태라 404이고 CI가 돌지 않는다.</strong> check run 0건이 정상이며
+      기다리지 않는다. <strong>로컬 검증이 유일한 게이트</strong>이고 그 결과를 PR 본문에 적는다.
+    </div>
+
+    <h2>다음 할 일</h2>
+    <ol>
+      <li><strong>M5 — fold OOF 앙상블.</strong> 피처 방향은 이 판정으로 닫혔고(설계서 08 12.2절 · 결정 로그 14) 남은 실질 6~7일의 주 안건이다. <strong>P1 후보를 다시 늘리지 않는다.</strong></li>
+      <li><strong>발표·Short Research Paper 산출물</strong>(설계서 04 8절). M4는 "물리 피처를 안 넣은 게 아니라 <strong>재 보고 안 넣었다</strong>"는 문단 하나를 벌었고, hub-height 정합 진단이 "무엇을 못 했다"의 근거다.</li>
+      <li><strong>남은 TODO</strong> — metadata <code>environment</code> 블록에 lightgbm 버전 추가(schema 상향과 제출물 재생성이 따라온다).</li>
+      <li><strong>하지 않는다</strong> — 프리셋 등록 · S5 재생성 · registry/ledger 행 추가. 확정 채택 arm이 없어 설계서 08 9절 10번이 발동하지 않는다.</li>
+    </ol>
+
+    <h2>리스크와 한계</h2>
+    <ul>
+      <li><strong>"희석이 지배했다"는 해석이지 판정이 아니다.</strong> 반증 조건이 발동한 것은 사실이지만, 희석을 직접 잰 실험은 하지 않았다(피처를 <em>빼는</em> arm이 없었다). 관찰이 지지하는 것은 <strong>"많이 쓴 arm일수록 더 잃었다"</strong>까지이고, 표본은 arm 셋이다.</li>
+      <li><strong>이 판정은 <code>lgbm_pooled</code> · <code>colsample_bytree = 0.5</code> · 550 피처 위에서만 성립한다.</strong> 다른 모델·다른 정규화에서 같은 피처가 값을 할 수 있으며, 그것을 재려면 축이 둘로 늘어 판정이 불가능해진다(설계서 08 11절이 금지한 이유).</li>
+      <li><strong>아홉 fold는 서로 독립이 아니다</strong>(설계서 06 5.2절). 부호 1/9·3/9·3/9를 독립 시행 아홉 번으로 셈하지 않았고 창 단위 부호(1/6·1/6·2/6)를 함께 실었다 — 다행히 둘이 같은 말을 한다.</li>
+      <li><strong>환경 핀 정합은 여전히 미해결이다</strong> — <code>requirements-ci.txt</code>(pandas 2.2.2 · scikit-learn 1.5.1)와 실행 환경(3.0.3 · 1.9.0)이 갈려 있다. 노트북 20은 재현이 목적이라 실측 쪽에 맞췄고 조건 A가 통과했다. 정렬 여부는 별개 안건이다.</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
