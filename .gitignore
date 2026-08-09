@@ -46,6 +46,15 @@ reports/figures/**
 !reports/figures/
 !**/.gitkeep
 
+# 예외: 발표·SRP 그림은 산출물이라 커밋한다. 노트북 실행 없이
+# scripts/make_srp_figures.py가 커밋된 상수만으로 재생성하므로 원자료 의존이 없다.
+!reports/figures/srp/
+!reports/figures/srp/*.png
+
+# 발표 PDF는 커밋하지 않는다 — 정본은 HTML이고
+# scripts/export_presentation_pdf.py가 재현 경로다.
+reports/presentation/*.pdf
+
 # Temporary logs
 *.log
 tmp/

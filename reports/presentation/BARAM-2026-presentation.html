@@ -1,0 +1,838 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<!-- 고정 1280×720 인쇄용 덱이라 responsive viewport를 두지 않는다. -->
+<title>BARAM 2026 발표 — 사전 등록으로 채점한 풍력발전량 예측</title>
+<style>
+  /* 발표 슬라이드. 브라우저에서 Ctrl+P → 대상 "PDF로 저장" → 용지 가로 → 배경 그래픽 켜기.
+     외부 리소스를 쓰지 않는다. 그림만 ../figures/srp/ 상대 경로로 참조한다. */
+  :root {
+    --ink: #1a1f26;
+    --muted: #5b6672;
+    --line: #d8dee5;
+    --accent: #1f3f66;
+    --good: #2e7d4f;
+    --bad: #c1442e;
+    --warn: #d98c1f;
+    --wash: #f4f7fa;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #6b7480;
+    color: var(--ink);
+    font-family: "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .slide {
+    position: relative;
+    width: 1280px;
+    height: 720px;
+    margin: 24px auto;
+    padding: 52px 64px 64px;
+    background: #ffffff;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .slide::after {
+    content: attr(data-page);
+    position: absolute;
+    right: 40px;
+    bottom: 22px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .kicker {
+    font-size: 15px;
+    letter-spacing: .04em;
+    color: var(--accent);
+    font-weight: 700;
+    margin-bottom: 10px;
+  }
+
+  h1 { font-size: 46px; line-height: 1.25; margin: 0 0 18px; letter-spacing: -.01em; }
+  h2 { font-size: 34px; line-height: 1.3; margin: 0 0 22px; letter-spacing: -.01em; }
+  h3 { font-size: 21px; margin: 0 0 10px; color: var(--accent); }
+
+  p, li { font-size: 19px; line-height: 1.62; color: var(--ink); margin: 0 0 12px; }
+  ul { margin: 0 0 14px; padding-left: 22px; }
+  li { margin-bottom: 8px; }
+
+  .lead { font-size: 23px; line-height: 1.55; }
+  .muted { color: var(--muted); }
+  .small { font-size: 16px; line-height: 1.55; }
+  .tiny { font-size: 14px; line-height: 1.5; color: var(--muted); }
+
+  b, strong { font-weight: 700; }
+  .good { color: var(--good); }
+  .bad { color: var(--bad); }
+  .warn { color: var(--warn); }
+  .accent { color: var(--accent); }
+
+  code, .mono {
+    font-family: "Consolas", "D2Coding", monospace;
+    font-size: .93em;
+    background: var(--wash);
+    padding: 1px 5px;
+    border-radius: 3px;
+  }
+
+  table { width: 100%; border-collapse: collapse; font-size: 17px; }
+  th, td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+  th { background: var(--wash); font-weight: 700; font-size: 16px; color: var(--accent); }
+  td.num, th.num { text-align: right; font-family: "Consolas", monospace; font-size: 16px; }
+  tr.hl td { background: #eef6f0; font-weight: 700; }
+  tr.dim td { color: var(--muted); }
+
+  .cols { display: flex; gap: 34px; flex: 1; min-height: 0; }
+  .cols > * { flex: 1; min-width: 0; }
+  .cols.w60-40 > *:first-child { flex: 6; }
+  .cols.w60-40 > *:last-child { flex: 4; }
+  .cols.w40-60 > *:first-child { flex: 4; }
+  .cols.w40-60 > *:last-child { flex: 6; }
+
+  .fig { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
+  .fig img { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+  .callout {
+    border-left: 5px solid var(--accent);
+    background: var(--wash);
+    padding: 14px 20px;
+    margin: 6px 0 14px;
+  }
+  .callout.bad { border-left-color: var(--bad); background: #fbf1ef; }
+  .callout.good { border-left-color: var(--good); background: #eef6f0; }
+  .callout p:last-child { margin-bottom: 0; }
+
+  .metrics { display: flex; gap: 18px; margin: 6px 0 18px; }
+  .metric {
+    flex: 1;
+    border: 1px solid var(--line);
+    border-top: 4px solid var(--accent);
+    padding: 14px 16px;
+  }
+  .metric .value { font-size: 32px; font-weight: 700; font-family: "Consolas", monospace; line-height: 1.2; }
+  .metric .label { font-size: 14px; color: var(--muted); margin-top: 6px; }
+  .metric.good { border-top-color: var(--good); }
+  .metric.good .value { color: var(--good); }
+  .metric.bad { border-top-color: var(--bad); }
+  .metric.bad .value { color: var(--bad); }
+
+  .cover { justify-content: center; background: linear-gradient(160deg, #ffffff 0%, #eef3f8 100%); }
+  .cover h1 { font-size: 54px; }
+  .rule { height: 4px; width: 84px; background: var(--accent); margin: 0 0 26px; }
+
+  .formula {
+    font-family: "Consolas", monospace;
+    font-size: 19px;
+    background: var(--wash);
+    border: 1px solid var(--line);
+    padding: 16px 20px;
+    line-height: 1.85;
+    white-space: pre;
+  }
+
+  @page { size: 1280px 720px; margin: 0; }
+
+  @media print {
+    body { background: #ffffff; }
+    .slide { margin: 0; page-break-after: always; break-after: page; box-shadow: none; }
+    .slide:last-child { page-break-after: auto; break-after: auto; }
+    .print-hint { display: none !important; }
+  }
+
+  .print-hint {
+    max-width: 1280px;
+    margin: 20px auto 0;
+    padding: 14px 20px;
+    background: #2c343d;
+    color: #dbe3ea;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  .print-hint code { background: #3b444e; color: #ffffff; }
+</style>
+</head>
+<body>
+
+<div class="print-hint">
+  <b>PDF로 저장하기</b> — 브라우저에서 <code>Ctrl+P</code> → 대상 <b>PDF로 저장</b> →
+  용지 방향 <b>가로</b> → 여백 <b>없음</b> → <b>배경 그래픽</b> 체크. 이 안내는 인쇄물에 나오지 않습니다.
+</div>
+
+<!-- 1 -->
+<section class="slide cover" data-page="1">
+  <div class="kicker">제3회 풍력발전량 예측 AI 경진대회 · BARAM 2026</div>
+  <h1>사전 등록으로 채점한<br>풍력발전량 예측</h1>
+  <div class="rule"></div>
+  <p class="lead">세 번의 기각이 남긴 것 —<br>계단 목적함수 위에서 <b>무엇이 개선인지 판정하는 문제</b></p>
+  <p class="small muted" style="margin-top:28px">
+    한국동서발전 · GS E&amp;R · 태백가덕산풍력발전 주최/주관 · 데이콘 운영<br>
+    2026-08 · 저장소 <code>baram-2026-wind-power-forecasting</code>
+  </p>
+</section>
+
+<!-- 2 -->
+<section class="slide" data-page="2">
+  <div class="kicker">한 장 요약</div>
+  <h2>결론을 먼저 말합니다</h2>
+
+  <div class="metrics">
+    <div class="metric good">
+      <div class="value">+0.0526</div>
+      <div class="label">공식 baseline 대비 Public total 상승<br>0.5883 → 0.6409</div>
+    </div>
+    <div class="metric bad">
+      <div class="value">0 / 8</div>
+      <div class="label">이후 사전 등록한 후보 여덟 중<br>채택된 것</div>
+    </div>
+    <div class="metric">
+      <div class="value">7주</div>
+      <div class="label">운영 조합이 바뀌지 않은 기간<br>lgbm_pooled · bias_metric · 550피처</div>
+    </div>
+  </div>
+
+  <ul>
+    <li>상승은 <b>초기 세 단계</b>에서 전부 나왔습니다 — 공간 집계 피처 · pooled LightGBM · metric-aware 보정.</li>
+    <li>이후 <b>물리·공간 피처(M4) · 보정 그리드 확장(M9) · fold OOF 앙상블(M5)</b> 세 사이클을 돌렸고
+        <b class="bad">세 번 다 기각</b>했습니다. 후보 여덟 개 전부가 순위 문턱 <code>0.0036</code>에 닿지 못했습니다.</li>
+    <li>채택 조건은 <b>결과를 보기 전에</b> 문서로 못 박았고, 결과를 본 뒤 <b>한 글자도 고치지 않았습니다.</b></li>
+  </ul>
+
+  <div class="callout">
+    <p>이 발표의 축은 <b>“무엇을 채택했나”가 아니라 “무엇을 사전 등록하고 어떻게 채점했나”</b>입니다.
+    가장 값이 나가는 산출물은 모델이 아니라 <b>무엇이 개선인지 판정하는 절차</b>입니다.</p>
+  </div>
+</section>
+
+<!-- 3 -->
+<section class="slide" data-page="3">
+  <div class="kicker">1. 문제 이해</div>
+  <h2>하루 전 오후 두 시에 아는 것만으로 다음 날 24시간을 맞힌다</h2>
+
+  <div class="cols w60-40">
+    <div>
+      <table>
+        <tr><th>항목</th><th>값</th></tr>
+        <tr><td>예측 대상</td><td>KPX Group 1 · 2 · 3 시간 단위 발전량</td></tr>
+        <tr><td>설비용량</td><td>21.6 · 21.6 · 21.0 MW (합 64.2 MW)</td></tr>
+        <tr><td>터빈</td><td>VESTAS V126 6+6기 · UNISON U136 5기 (17기)</td></tr>
+        <tr><td>학습 기상</td><td>2022–2024 LDAPS(16 grid) · GFS(9 grid)</td></tr>
+        <tr><td>평가 기상</td><td>2025 LDAPS · GFS</td></tr>
+        <tr class="dim"><td>평가 label · SCADA</td><td><b>제공되지 않음</b></td></tr>
+        <tr class="hl"><td>예측 기준시점</td><td><b>D-1 14:00 KST</b></td></tr>
+        <tr><td>예보 리드타임</td><td>12–35시간 (<code>data_available_kst_dtm</code> 기준)</td></tr>
+      </table>
+    </div>
+    <div>
+      <h3>제약이 난도를 만든다</h3>
+      <p>평가 시점에는 <b>발전기 자신의 상태를 볼 수 없습니다.</b>
+      SCADA 실측은 학습 구간에만 있고, 2025 구간에는 기상예보만 남습니다.</p>
+      <div class="callout">
+        <p class="small">그래서 <b>SCADA power curve 피처는 배포 경로가 성립하지 않습니다.</b>
+        로컬 검증에서 좋아 보여도 평가 때 입력이 없습니다 — 근거를 적고 후보에서 뺐습니다.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section class="slide" data-page="4">
+  <div class="kicker">1. 문제 이해</div>
+  <h2>평가 산식의 <span class="bad">절반이 계단</span>입니다</h2>
+
+  <div class="cols w40-60">
+    <div>
+      <div class="formula">오차율 e = |예측 - 실측| / 설비용량
+
+1-NMAE = 1 - mean(e)
+
+단가 = 4  (e ≤ 0.06)
+       3  (0.06 &lt; e ≤ 0.08)
+       0  (e &gt; 0.08)
+
+FICR = Σ(실측×단가) / Σ(실측×4)
+
+<b>total = 0.5·(1-NMAE) + 0.5·FICR</b></div>
+      <p class="small">채점 대상 필터 — <b>실측 ≥ 설비용량 × 10%</b>인 시각만 채점.
+      F0에서 26,352행 중 <b>14,531행</b>만 남습니다.</p>
+    </div>
+    <div class="fig">
+      <img src="../figures/srp/fig5_ficr_step.png" alt="FICR 계단 구조와 6% 경계 확대">
+    </div>
+  </div>
+
+  <div class="callout bad">
+    <p><b>오차를 줄여도 그 행이 6% 경계를 건너오지 않으면 FICR은 한 톨도 움직이지 않습니다.</b>
+    평균 오차 최소화와 점수 최대화가 갈라지는 지점이고, 뒤에서 앙상블이 정확히 여기서 멈춥니다.</p>
+  </div>
+</section>
+
+<!-- 5 -->
+<section class="slide" data-page="5">
+  <div class="kicker">2. 데이터 진단</div>
+  <h2>label 품질이 검증 설계를 결정했습니다</h2>
+
+  <div class="cols">
+    <div>
+      <table>
+        <tr><th>그룹</th><th class="num">non-null</th><th class="num">결측</th><th class="num">채점 후보</th></tr>
+        <tr><td>Group 1</td><td class="num">26,200</td><td class="num">104</td><td class="num">15,915</td></tr>
+        <tr><td>Group 2</td><td class="num">26,201</td><td class="num">103</td><td class="num">15,891</td></tr>
+        <tr class="hl"><td>Group 3</td><td class="num">17,538</td><td class="num">8,766</td><td class="num">9,414</td></tr>
+      </table>
+      <p class="small" style="margin-top:14px"><b>Group 3은 2022년 label이 통째로 없습니다.</b>
+      학습 창이 2022만인 fold에서는 채점 자체가 불가능합니다.</p>
+    </div>
+    <div>
+      <h3>설계에 반영한 것</h3>
+      <ul class="small">
+        <li><b>그룹 수가 다른 점수끼리 수준을 비교하지 않는다</b> — 코드 수준에서 강제
+            (<code>metric_over</code>). fold마다 채점 그룹이 다르기 때문입니다.</li>
+        <li><b>설비용량 초과 38건</b>은 label 오류로 단정하지 않고
+            <code>capacity_violation_flag</code>로 기록만. 실측은 공식 산식대로 그대로 씁니다.</li>
+        <li><b>2025 LDAPS 결측</b> — 550피처 중 133개가 결측을 갖지만 실제 결측 셀은
+            329개(<code>0.0068%</code>)이고 <b>3개 예보 시각</b>에만 걸립니다.
+            학습 구간에 같은 시각이 없어 median 대치 경로가 로컬 fold에서 밟히지 않습니다.
+            <b>조건은 남되 노출은 8,760시간 중 3시간</b>입니다.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 6 -->
+<section class="slide" data-page="6">
+  <div class="kicker">3. 먼저 잠근 것</div>
+  <h2>모델보다 <span class="accent">채점기</span>를 먼저 만들었습니다</h2>
+
+  <div class="cols">
+    <div>
+      <h3>아홉 fold — 단일 holdout을 버린 이유</h3>
+      <p class="small">노트북 14가 실측으로 보였습니다 — <b>검증 연도 하나만 덮는 fold 세트는
+      “부호 전부 일치”라는 가짜 확신을 발급합니다.</b></p>
+      <table class="small">
+        <tr><th>fold</th><th>학습 창</th><th>성격</th></tr>
+        <tr><td>F0</td><td>W_2022_2023</td><td>기준선 (2024 전체)</td></tr>
+        <tr><td>F1 · F2</td><td>W_2022_2023</td><td>계절 분리</td></tr>
+        <tr><td>F3</td><td>W_2023</td><td>2022 제거 영향</td></tr>
+        <tr><td>F4 · F5</td><td>W_2023_2024H1 · W_2022_2023H1</td><td>연도 미러</td></tr>
+        <tr class="dim"><td>F6 · F8</td><td>W_2024 · W_2023</td><td>역방향 탐침 — 순위만</td></tr>
+        <tr><td>F7</td><td>W_2022</td><td>G1·G2만 (G3 label 없음)</td></tr>
+      </table>
+    </div>
+    <div>
+      <h3>잡음 척도를 실측했습니다</h3>
+      <table class="small">
+        <tr><th>척도</th><th class="num">값</th></tr>
+        <tr><td><code>σ_paired</code> 같은 후보 쌍 Δ</td><td class="num">0.00211</td></tr>
+        <tr><td><code>σ_seed</code> 시드만 바꿨을 때</td><td class="num">0.001741</td></tr>
+        <tr class="hl"><td><b>순위 문턱</b></td><td class="num"><b>0.0036</b></td></tr>
+        <tr><td>다중비교 보정 (K=3)</td><td class="num">0.001473</td></tr>
+      </table>
+      <div class="callout bad">
+        <p class="small"><b>후보 셋 중 1위를 고르는 절차만으로 순위 문턱의 41%가 낙관 편향으로
+        사라집니다.</b> 넷·다섯으로 늘리면 절반이 증발합니다 —
+        모든 사이클에서 후보를 <b>셋으로 묶은 이유</b>입니다.</p>
+      </div>
+      <p class="tiny">σ_seed는 창3 × arm2 × 시드3 = 학습 12회로 실측(노트북 17).
+      편향 = E[max of K] × σ_seed = 0.8463 × 0.001741.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 7 -->
+<section class="slide" data-page="7">
+  <div class="kicker">3. 먼저 잠근 것</div>
+  <h2>사전 등록 규약 — 채택 조건 여섯</h2>
+
+  <div class="cols w60-40">
+    <div>
+      <table class="small">
+        <tr><th>#</th><th>조건</th><th>실패 시</th></tr>
+        <tr><td><b>A</b></td><td>재현 게이트 — 통제군이 이전 노트북 값을 <b>절대차 0.0</b>으로 재현</td><td><b>중단.</b> 판정 자체를 안 한다</td></tr>
+        <tr class="hl"><td><b>B</b></td><td>부호 — Δ(total)이 아홉 fold <b>전부 양수</b></td><td>그 후보 기각</td></tr>
+        <tr><td><b>C</b></td><td>크기 — 평균 &gt; 0.0036 확정 / 0 &lt; · ≤ 0.0036 잠정</td><td>—</td></tr>
+        <tr><td><b>D</b></td><td>다중비교 — 평균에서 0.001473을 빼고 C 재판정</td><td>확정 → 잠정</td></tr>
+        <tr><td><b>E</b></td><td>성분 — Δ(1-NMAE)가 아홉 fold 전부 음수가 아닐 것</td><td>그 후보 기각</td></tr>
+        <tr><td><b>F</b></td><td>OOF 분할 민감도 — 3블록·마지막 블록 판정 일치</td><td>그 후보 기각</td></tr>
+      </table>
+      <p class="small" style="margin-top:12px"><b>조건 A가 구조 전체의 전제입니다.</b>
+      A가 깨지면 이후의 Δ는 후보가 아니라 <b>배관 변경을 재는 값</b>이 되어 판정에 쓸 수 없습니다.</p>
+    </div>
+    <div>
+      <h3>지킨 선</h3>
+      <div class="callout">
+        <p class="small"><b>결과를 본 뒤 사전 등록 절을 고치지 않는다.</b><br>
+        실측은 <b>새 절로만</b> 덧붙인다.</p>
+      </div>
+      <p class="small">실제로 두 번 시험대에 올랐습니다.</p>
+      <ul class="small">
+        <li><b>M9</b> — 보정 파라미터가 그리드 상한에 잘린 것을 확인하고도 <b>그리드를 넓히지 않고
+            그대로 판정</b>했습니다.</li>
+        <li><b>M5</b> — 조건 B의 축(<code>total</code>)에 결함이 있음을 <b>스스로 채점</b>하고도
+            축을 옮기지 않았습니다. 대신 축을 바꿔도 결론이 같음을 별도로 확인했습니다.</li>
+      </ul>
+      <p class="tiny">결과를 보고 조건을 고치면 판정이 사후 조정의 산물이 되고,
+      문서 전체가 알리바이가 됩니다.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 8 -->
+<section class="slide" data-page="8">
+  <div class="kicker">4. 채택한 것</div>
+  <h2>상승은 <span class="good">세 단계</span>에서 전부 나왔습니다</h2>
+  <div class="fig">
+    <img src="../figures/srp/fig1_submission_trajectory.png" alt="제출 궤적 — 누적 개선 넷과 전이 탐침 셋">
+  </div>
+  <p class="small">왼쪽 넷이 누적 개선(<b class="good">+0.052588</b>), 오른쪽 셋은
+  <b>기각한 후보를 척도 검증용으로 낸 것</b>입니다 — 채택이 아닙니다.</p>
+</section>
+
+<!-- 9 -->
+<section class="slide" data-page="9">
+  <div class="kicker">4. 채택한 것</div>
+  <h2>셋을 어떻게 골랐나</h2>
+
+  <table>
+    <tr><th>단계</th><th>무엇</th><th class="num">로컬 F0</th><th class="num">Public</th></tr>
+    <tr><td>S1</td><td>공식 RandomForest baseline</td><td class="num">0.577743</td><td class="num">0.5883029124</td></tr>
+    <tr><td>S2</td><td><b>+ 공간 집계 피처</b> — 격자를 거리 역제곱 가중으로 (550 피처)</td><td class="num">0.592485</td><td class="num">0.6063740475</td></tr>
+    <tr><td>S4</td><td><b>+ pooled LightGBM</b> — 그룹 id를 피처로, 세 그룹 한 모델</td><td class="num">0.605139</td><td class="num">0.6217364137</td></tr>
+    <tr class="hl"><td>S3</td><td><b>+ metric-aware 보정</b> (<code>bias_metric</code>)</td><td class="num">0.629675</td><td class="num">0.6408909597</td></tr>
+  </table>
+
+  <div class="cols" style="margin-top:18px">
+    <div>
+      <h3>① 공간 집계</h3>
+      <p class="small">로컬 Δ <b>+0.014210</b>. 이 프로젝트에서 <b>자릿수가 다른 유일한 이득</b>이고,
+      이후 모든 후보의 크기를 재는 기준이 됐습니다.</p>
+    </div>
+    <div>
+      <h3>② pooled 모델 — <span class="accent">점수가 아니라 부호로</span></h3>
+      <p class="small">그룹별 GBM과 점수 차는 문턱의 <b>0.23배</b>로 확정 불가.
+      갈린 것은 부호입니다 — pooled만 <b>9/9 양수</b>, 그룹별은 F5·F8에서 음수.</p>
+    </div>
+    <div>
+      <h3>③ metric-aware 보정</h3>
+      <p class="small">아홉 fold Δ <b class="good">+0.024522</b> · 최소 +0.017312 · <b>부호 9/9</b>.
+      문턱의 <b>6.8배</b>로, <b>조건을 전부 통과한 유일한 후보</b>입니다.</p>
+    </div>
+  </div>
+  <p class="tiny">보정 후보 6종을 사전 등록(none · bias_mae · bias_metric · affine_metric · binned_metric · isotonic).
+  우위 확정 넷 중 1·2위 간격이 0.000028(문턱의 0.008배)로 구분되지 않아 <b>파라미터가 적은 쪽</b>을 골랐습니다.</p>
+</section>
+
+<!-- 10 -->
+<section class="slide" data-page="10">
+  <div class="kicker">5. 기각한 것</div>
+  <h2>후보 여덟 — <span class="bad">하나도 문턱에 닿지 않았습니다</span></h2>
+  <div class="fig">
+    <img src="../figures/srp/fig2_candidate_deltas.png" alt="사전 등록한 후보 여덟의 Δ(total)">
+  </div>
+  <p class="small">M5의 셋은 부호가 양수이지만, 조건 D의 다중비교 보정 <code>−0.001473</code>을
+  적용하면 <b>셋 다 음수</b>가 됩니다.</p>
+</section>
+
+<!-- 11 -->
+<section class="slide" data-page="11">
+  <div class="kicker">5. 기각한 것</div>
+  <h2>지는 방식이 사이클마다 <span class="accent">달랐습니다</span></h2>
+
+  <div class="cols w60-40">
+    <div class="fig">
+      <img src="../figures/srp/fig3_component_decomposition.png" alt="성분 분해 — Δ(1-NMAE) vs Δ(FICR)">
+    </div>
+    <div>
+      <table class="small">
+        <tr><th>사이클</th><th>실패 모드</th></tr>
+        <tr><td class="bad"><b>M9</b> wide</td><td><b>1-NMAE를 팔아 FICR을 샀는데 순증이 없다</b><br>Δ(1-NMAE) −0.003823 (<b>9/9 음수</b>)</td></tr>
+        <tr><td class="warn"><b>M4</b> P1a·b·c</td><td><b>둘 다 잃는다</b><br>손실의 85.7 · 86.5 · 94.2%가 FICR</td></tr>
+        <tr><td class="accent"><b>M5</b> E1·E2·E3</td><td><b>기전은 맞는데 계단을 못 건넌다</b><br>Δ(1-NMAE) <b>9/9 양수</b>인데 total은 못 넘음</td></tr>
+      </table>
+      <div class="callout">
+        <p class="small"><b>“둘 다 얻는” 사분면은 비어 있습니다.</b></p>
+        <p class="small">그리고 조건 B와 E가 서로 다른 실패 모드를 잡는다는 것이 확인됐습니다 —
+        M4의 세 arm은 <b>조건 E를 전부 통과</b>했습니다. E만 있었다면 셋 다 통과로 보였을 것이고,
+        실제로 걸러낸 것은 <b>부호 조건 B</b>였습니다.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 12 -->
+<section class="slide" data-page="12">
+  <div class="kicker">5. 기각한 것 · M9</div>
+  <h2>그리드를 넓히면 <span class="bad">잡음 봉우리도 함께 늡니다</span></h2>
+
+  <p class="lead">보정 파라미터 <code>b</code>가 좁은 그리드 상한(+0.060)에 붙어 있었습니다.
+  자연스러운 반응은 “넓히자”입니다.</p>
+
+  <div class="metrics">
+    <div class="metric">
+      <div class="value">+0.003895</div>
+      <div class="label">넓힌 그리드의 <b>fit 데이터</b> 이득<br>여섯 창 평균 · 문턱의 1.08배</div>
+    </div>
+    <div class="metric bad">
+      <div class="value">−0.001493</div>
+      <div class="label"><b>아홉 fold</b> Δ(total)<br>부호 4/9 · 표본 밖 잔존 −0.38배</div>
+    </div>
+  </div>
+
+  <h3>진단 셋이 같은 말을 합니다</h3>
+  <ul class="small">
+    <li><b>목적함수가 여섯 창 전부에서 비단봉</b> — 확장 구간의 국소 최대가 11~18개.
+        <code>clipped = false</code>를 “그리드가 충분했다”의 근거로 쓸 수 없습니다.</li>
+    <li><b>넓히면 선택이 흔들린다</b> — 부트스트랩 2,000회에서 <code>b</code> 선택의 SD가
+        여섯 창 전부 wide에서 큼(1.91~22.81배).</li>
+    <li><b>밴드를 더 옮기는데 순증은 준다</b> — wide가 9,087행을 <b>더</b> 옮기지만 순증은
+        1,723행 <b>줄었다</b>(이동 대비 순증 6.9% → 1.3%). <b>신호와 잡음을 함께 밀었습니다.</b></li>
+  </ul>
+
+  <div class="callout">
+    <p class="small">이 결과를 보고도 <b>그리드를 넓히지 않았습니다.</b>
+    <code>b</code>가 경계에 붙어 있다는 관측은 <b>기록으로만</b> 남겼습니다.</p>
+  </div>
+</section>
+
+<!-- 13 -->
+<section class="slide" data-page="13">
+  <div class="kicker">5. 기각한 것 · M4</div>
+  <h2>물리 피처는 “안 쓰인” 게 아니라 <span class="warn">“썼는데 도움이 안 됐다”</span></h2>
+
+  <table>
+    <tr><th>arm</th><th class="num">새 컬럼</th><th class="num">gain 점유율</th><th class="num">실제 쓰인 컬럼</th><th class="num">Δ(total)</th><th class="num">부호</th></tr>
+    <tr><td>P1a 전단지수 · hub-height 풍속</td><td class="num">35</td><td class="num"><b>32.43%</b></td><td class="num">35/35</td><td class="num bad">−0.001851</td><td class="num">1/9</td></tr>
+    <tr><td>P1b 공기밀도 · 풍력밀도</td><td class="num">28</td><td class="num"><b>45.56%</b></td><td class="num">28/28</td><td class="num bad">−0.001203</td><td class="num">3/9</td></tr>
+    <tr><td>P1c source spread</td><td class="num">8</td><td class="num">0.57%</td><td class="num">8/8</td><td class="num bad">−0.000692</td><td class="num">3/9</td></tr>
+  </table>
+
+  <div class="cols" style="margin-top:20px">
+    <div>
+      <div class="callout bad">
+        <p><b>점유율이 0인 arm은 없습니다.</b> 모델은 새 피처를 열심히 썼고,
+        <b>가장 적게 쓴 P1c가 가장 덜 잃었습니다.</b></p>
+      </div>
+      <p class="small">기존 550 피처가 이미 담고 있는 정보를 파생 형태로 다시 넣으면
+      <b>트리 분할이 분산될 뿐</b>입니다 — 사전 등록이 반증 조건으로 적어 둔 <b>“희석”</b>이
+      그대로 발동했습니다.</p>
+    </div>
+    <div>
+      <h3>근거는 반쯤 틀렸습니다 — 따로 채점했습니다</h3>
+      <table class="small">
+        <tr><th>등록한 것</th><th>판정</th></tr>
+        <tr><td>결말: 세 arm 모두 기각</td><td class="good">맞았다</td></tr>
+        <tr><td>Δ 평균 구간 [−0.002, +0.003]</td><td class="good">맞았다</td></tr>
+        <tr><td>부호 5/9 ~ 7/9일 것</td><td class="bad">틀렸다 (1/9 · 3/9 · 3/9)</td></tr>
+        <tr><td>arm 순서 P1a &gt; P1c &gt; P1b</td><td class="bad">틀렸다</td></tr>
+      </table>
+      <p class="tiny">결말이 맞았다는 사실로 근거의 오류를 덮지 않습니다.
+      <b>등록한 근거와 실제 기전이 다르면 다음에 같은 근거를 쓰면 틀립니다.</b></p>
+    </div>
+  </div>
+</section>
+
+<!-- 14 -->
+<section class="slide" data-page="14">
+  <div class="kicker">5. 기각한 것 · M5</div>
+  <h2>기전은 <span class="good">실재</span>했는데 total의 <span class="bad">절반에만</span> 닿았습니다</h2>
+
+  <div class="cols">
+    <div>
+      <h3>ρ_e 실측 — 이 저장소가 갖지 못했던 값</h3>
+      <p class="small">앙상블 이득은 구성원의 오차 상관 <code>ρ_e</code>가 낮을수록 큽니다.
+      OOF 통합 · 채점 행 81,880개에서 실측했습니다.</p>
+      <table class="small">
+        <tr><th>쌍</th><th>계열</th><th class="num">ρ_e</th></tr>
+        <tr><td>lgbm 시드끼리 (3쌍 평균)</td><td>같음</td><td class="num">0.9877</td></tr>
+        <tr class="hl"><td>lgbm × cat (3쌍 평균)</td><td><b>다름</b></td><td class="num"><b>0.9673</b></td></tr>
+      </table>
+      <p class="small" style="margin-top:12px"><b>“계열이 다르면 덜 닮는다”는 CatBoost 도입 근거가
+      맞았습니다.</b> 그리고 분산 감소 식의 예측이 실측과 <b>1.05~1.08배</b> 안에서 일치했습니다
+      (반증 문턱 2배).</p>
+      <table class="small">
+        <tr><th>후보</th><th class="num">예측 Δ(1-NMAE)</th><th class="num">실측</th><th class="num">부호</th></tr>
+        <tr><td>E1 시드 평균</td><td class="num">+0.000520</td><td class="num">+0.000481</td><td class="num">8/9</td></tr>
+        <tr><td>E2 모델 평균</td><td class="num">+0.001063</td><td class="num">+0.001111</td><td class="num"><b>9/9</b></td></tr>
+        <tr><td>E3 계층 평균</td><td class="num">—</td><td class="num">+0.001243</td><td class="num"><b>9/9</b></td></tr>
+      </table>
+    </div>
+    <div>
+      <h3>그런데 total은 못 넘었습니다</h3>
+      <table class="small">
+        <tr><th>후보</th><th class="num">Δ(total)</th><th class="num">부호</th><th class="num">Δ(FICR) 부호</th></tr>
+        <tr><td>E1</td><td class="num">+0.000298</td><td class="num bad">5/9</td><td class="num bad">4/9</td></tr>
+        <tr><td>E2</td><td class="num">+0.000669</td><td class="num bad">7/9</td><td class="num bad">6/9</td></tr>
+        <tr><td>E3</td><td class="num">+0.000494</td><td class="num bad">7/9</td><td class="num bad">4/9</td></tr>
+      </table>
+      <div class="callout bad">
+        <p class="small"><b>분산이 줄어도 그 행이 6%·8% 경계를 건너오지 않으면 FICR은 움직이지
+        않습니다.</b> 매끄러운 성분에서는 9/9로 이기고, 계단 성분에서 무력합니다.</p>
+      </div>
+      <h3>이 사이클이 남긴 방법론적 관측</h3>
+      <div class="callout">
+        <p class="small"><b>성분이 서로 다른 기전을 가지면 조건도 성분별로 걸어야 합니다.</b>
+        조건 B를 <code>total</code> 하나에 건 것이 결함이었습니다 —
+        <b>스스로 채점해 기록했고, 그럼에도 결과를 보고 축을 바꾸지는 않았습니다.</b></p>
+      </div>
+      <p class="tiny">비용: 학습 96회 · 2,627초 (로컬 22코어) · CatBoost는 LightGBM의 4.46배 · GPU 미사용.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 15 -->
+<section class="slide" data-page="15">
+  <div class="kicker">6. 척도 검증</div>
+  <h2>기각한 척도가 2025에서도 유효한가 — <span class="accent">직접 물었습니다</span></h2>
+
+  <div class="cols w40-60">
+    <div>
+      <p class="small">기각 판정은 전부 <b>로컬 아홉 fold</b>에서 내렸습니다.
+      그렇다면 질문이 남습니다 — <b>로컬에서 “잡음”이라고 버린 것이 2025에서도 정말 잡음인가?</b></p>
+      <p class="small">그래서 <b>기각한 후보 셋을 실제로 제출했습니다.</b>
+      후보를 고르기 위해서가 아니라 <b>척도를 검증하기 위해서</b>이며,
+      넷 다 <b>“최종 채점 후보 아님”</b>으로 사전 등록했습니다.</p>
+      <table class="small">
+        <tr><th>제출</th><th>바꾼 축 (S3 대비 한 축만)</th><th class="num">Δlocal</th><th class="num">ΔPublic</th></tr>
+        <tr><td>S5</td><td>보정 그리드 narrow→wide</td><td class="num">−0.001493</td><td class="num">−0.0025134</td></tr>
+        <tr><td>S6</td><td>피처셋 550 → 558</td><td class="num">−0.000692</td><td class="num">−0.0027563</td></tr>
+        <tr><td>S7</td><td>피처셋 550 → 621</td><td class="num">−0.000104</td><td class="num">+0.0001978</td></tr>
+      </table>
+      <div class="callout good">
+        <p class="small"><b>셋 다 증폭선 아래입니다.</b><br>
+        사전 등록한 두 갈래 중 둘째가 나왔습니다 —
+        <b>“로컬에서 작은 것은 2025에서도 작다.”</b></p>
+      </div>
+    </div>
+    <div class="fig">
+      <img src="../figures/srp/fig4_transfer_rate.png" alt="전이율 — Δlocal 대 ΔPublic">
+    </div>
+  </div>
+</section>
+
+<!-- 16 -->
+<section class="slide" data-page="16">
+  <div class="kicker">6. 척도 검증</div>
+  <h2>S7이 Public에서 이겼습니다 — <span class="bad">그리고 그것은 증거가 아닙니다</span></h2>
+
+  <div class="metrics">
+    <div class="metric bad">
+      <div class="value">+0.000198</div>
+      <div class="label">ΔPublic (S7 − S3)</div>
+    </div>
+    <div class="metric bad">
+      <div class="value">0.094 σ</div>
+      <div class="label">paired 잡음 대비 · 증폭선의 4.7%</div>
+    </div>
+    <div class="metric">
+      <div class="value">1.40 σ</div>
+      <div class="label">로컬에서 <b>둘 다 “차이 없음”</b>인<br>S6·S7이 Public에서 벌어진 거리</div>
+    </div>
+  </div>
+
+  <div class="callout bad">
+    <p><b>이것이 직접 증명입니다.</b> S6와 S7은 로컬에서 둘 다 통제군과 구분되지 않습니다(0.33σ · 0.05σ).
+    그런데 Public에서 둘은 <b>1.40σ 떨어져 앉았습니다</b> —
+    <b>이 크기의 Public 격차는 어느 쪽이 나은지 말해 주지 않습니다.</b></p>
+  </div>
+
+  <div class="cols">
+    <div>
+      <h3>성분을 보면 더 분명합니다</h3>
+      <table class="small">
+        <tr><th>성분</th><th class="num">S7 − S3</th></tr>
+        <tr><td>Δ(1-NMAE) 매끄러운 성분</td><td class="num bad">−0.00045 (졌다)</td></tr>
+        <tr><td>Δ(FICR) 계단 성분</td><td class="num">+0.00085</td></tr>
+      </table>
+      <p class="small"><b>S7이 이긴 것은 계단 성분뿐입니다.</b>
+      계단 위에서 잡음이 한 번 더 경계를 넘은 모양입니다.
+      덧붙여 Public은 2025의 <b>40% 표본</b>이고 최종 채점은 나머지입니다.</p>
+    </div>
+    <div>
+      <h3>부호 예측 자격선 — 결과 이전에 값으로 고정</h3>
+      <table class="small">
+        <tr><th>제출</th><th class="num">d</th><th class="num">Φ(d)</th><th>자격</th></tr>
+        <tr><td>S5</td><td class="num">0.71</td><td class="num">0.761</td><td class="good">통과</td></tr>
+        <tr><td>S6</td><td class="num">0.33</td><td class="num">0.629</td><td class="good">통과</td></tr>
+        <tr class="dim"><td>S7</td><td class="num">0.05</td><td class="num">0.520</td><td class="bad">미달 — 검정 제외</td></tr>
+      </table>
+      <p class="tiny">S7을 부호 검정에서 뺀 결정은 <b>S7 제출보다 9분 38초 앞서 커밋</b>됐습니다.
+      사후 구제가 아닙니다.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 17 -->
+<section class="slide" data-page="17">
+  <div class="kicker">7. 최종 제출과 재현성</div>
+  <h2>최종 채점 파일은 <span class="good">S3</span>입니다</h2>
+
+  <div class="cols">
+    <div>
+      <table class="small">
+        <tr><th colspan="2">최종 채점 대상</th></tr>
+        <tr class="hl"><td>파일</td><td><code>s3_lgbm_pooled_bias_metric.csv</code> · Dacon <b>1511550</b></td></tr>
+        <tr><td>조합</td><td><code>lgbm_pooled</code> · <code>bias_metric</code>(narrow, b=+0.060)<br>
+            · <code>spatial_idw2_all_group</code>(550) · seed 42</td></tr>
+        <tr><td>학습 창</td><td>2022-01-01 01:00 ~ 2025-01-01 00:00 (26,304행)</td></tr>
+        <tr><td><b>근거</b></td><td><b>Public이 아니라 아홉 fold 부호 9/9 · Δ 평균 +0.024522</b></td></tr>
+        <tr><td>등록 시점</td><td>노트북 18 Decision Box 34-2 — <b>제출 이전</b></td></tr>
+      </table>
+      <div class="callout bad">
+        <p class="small">대회는 <b>Public 최고점을 자동 선택</b>합니다. 척도 검증 제출 이후
+        최종 채점 대상이 S7로 옮겨갔고, <b>마지막 제출 직후 사람이 S3로 되돌립니다.</b>
+        되돌리지 않으면 이 사이클 전체가 “측정”이 아니라
+        <b>리더보드로 최종 제출을 고른 것</b>이 됩니다.</p>
+      </div>
+    </div>
+    <div>
+      <h3>재현성</h3>
+      <table class="small">
+        <tr><th>항목</th><th>상태</th></tr>
+        <tr><td>코드 구조</td><td><code>train.py</code> / <code>inference.py</code> 분리 ·
+            피처셋은 sha256으로 봉인된 config</td></tr>
+        <tr class="hl"><td><b>재현 게이트</b></td><td>통제군 아홉 fold가 노트북 16·19·20·21·22에서
+            <b>절대차 0.0</b> — M5에서 정밀 대조 <b>18/18 정확히 0</b></td></tr>
+        <tr><td>분해 항등식</td><td>0.5·Δ(1-NMAE)+0.5·Δ(FICR)=Δ(total) 오차 <code>1.110e−16</code></td></tr>
+        <tr><td>실험 추적</td><td><code>run_registry.csv</code> ·
+            <code>submission_ledger_draft.csv</code> (제출 ID · sha256 · 시각 · 리스크 메모)</td></tr>
+        <tr><td>결정론</td><td>seed 42 고정 · 프리셋 4종 <code>resolved_sha256</code> 7주간 불변</td></tr>
+        <tr><td>테스트</td><td><b>510 passed</b> · 노트북 무결성 23개 · 실행 대기 0개</td></tr>
+      </table>
+      <p class="tiny"><b>재현 게이트가 이 발표의 모든 Δ를 읽을 수 있게 만든 전제입니다.</b>
+      게이트가 깨졌다면 각 Δ는 후보가 아니라 코드 변경을 재는 값이 됐을 것입니다.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 18 -->
+<section class="slide" data-page="18">
+  <div class="kicker">8. 적용 가능성</div>
+  <h2>정산금 관점에서 옮길 수 있는 것</h2>
+
+  <p class="lead">FICR은 학술 지표가 아니라 <b>실제 정산 규칙의 축약</b>입니다.
+  사업자 관점에서 “예측을 조금 더 잘하는 것”과 “정산 구간을 지키는 것”은 다른 작업입니다.</p>
+
+  <div class="cols">
+    <div>
+      <h3>① metric-aware 보정은 실제로 돈이 됩니다</h3>
+      <p class="small">평균 오차를 조금 희생하고 경계를 넘는 행을 사면 total이
+      <b class="good">+0.024522</b> 오릅니다. 단 이 거래는 <b>순증이 있을 때만</b> 성립하고
+      (M9가 순증 없는 버전을 보였습니다), 그 판정은 <b>fold에서</b> 해야 합니다.</p>
+    </div>
+    <div>
+      <h3>② 계단 위에서는 “개선”의 정의가 달라집니다</h3>
+      <p class="small">분산을 줄이는 정공법(앙상블)이 매끄러운 성분에서 <b>9/9로 이기고도</b>
+      계단에서 멈춥니다. 정산 최적화가 목표라면 <b>경계 부근 행에 직접 개입하는 수단</b>이
+      분산 감소보다 효율이 높습니다.</p>
+    </div>
+    <div>
+      <h3>③ 잡음 척도 없이 개선을 주장하지 않습니다</h3>
+      <p class="small">이 문제에서 단일 제출의 Public 표준편차는 <code>0.0032</code>,
+      paired Δ는 <code>0.00211</code>입니다.
+      <b>그보다 작은 차이는 리더보드를 태워도 답이 나오지 않습니다.</b></p>
+    </div>
+  </div>
+</section>
+
+<!-- 19 -->
+<section class="slide" data-page="19">
+  <div class="kicker">9. 한계와 후속</div>
+  <h2>솔직하게 남기는 것</h2>
+
+  <table>
+    <tr><th>한계</th><th>내용</th></tr>
+    <tr><td><b>평가 label·SCADA 미제공</b></td><td>2025 구간 실측을 볼 수 없어 분포 shift를 로컬로 확인 불가.
+        <b>전이율 측정이 그 대체</b>였습니다</td></tr>
+    <tr class="hl"><td><b>딥러닝 시계열 미탐색</b></td><td>TFT · N-BEATS · Chronos는 P2로 미뤘고 남은 일정에
+        배관조차 들어가지 않았습니다. <b>유일하게 열려 있는 축입니다</b></td></tr>
+    <tr><td>지형 proxy 한계</td><td>격자 고도는 시간 불변이라 pooled 모델에 정보가 0입니다 (실측 확인)</td></tr>
+    <tr><td>SCADA power curve 미사용</td><td>평가 기간에 입력이 없어 배포 경로가 성립하지 않습니다</td></tr>
+    <tr><td><code>b</code>의 2025 유효성</td><td>보정은 2022–2024 학습 창 내부 OOF에서 fit했고,
+        2025 분포에서의 유효성은 로컬로 확인 불가입니다</td></tr>
+    <tr><td><b>조건 B의 축</b></td><td><code>total</code> 하나에 건 것이 M5에서 결함으로 드러났습니다.
+        <b>다음 사이클은 성분별 조건으로 설계해야 합니다</b></td></tr>
+  </table>
+</section>
+
+<!-- 20 -->
+<section class="slide" data-page="20">
+  <div class="kicker">10. 결론</div>
+  <h2>기각을 실패로 적지 않습니다</h2>
+
+  <p class="lead">운영 조합은 <b>7주 동안 바뀌지 않았습니다.</b> 상승은 초기 세 단계
+  (<b class="good">+0.052588</b>)에서 나왔고, 이후 후보 여덟은 전부 기각됐습니다.</p>
+
+  <div class="callout">
+    <p>여덟 번의 기각은 <b>채택 조건을 결과 이전에 못 박고 아홉 fold에서 채점한 결과</b>입니다.
+    그중 셋은 2025 리더보드에 올려 <b>로컬 척도가 뒤집히지 않음</b>을 확인했습니다 —
+    반대 경로가 왜 위험한지는 <b>S6·S7</b>이 보여 줍니다.</p>
+  </div>
+
+  <table class="small">
+    <tr><th>남긴 것</th><th>내용</th></tr>
+    <tr><td><code>ρ_e</code> 실측</td><td>같은 계열 0.9877 · 다른 계열 0.9673 —
+        <b>다음에 앙상블을 논할 때 재지 않아도 됩니다</b></td></tr>
+    <tr><td>전이율 관측 셋</td><td>로컬에서 작은 것은 2025에서도 작다</td></tr>
+    <tr><td>조건 설계 관측</td><td>성분이 다른 기전을 가지면 조건도 성분별로 걸어야 한다</td></tr>
+    <tr><td>잡음 척도</td><td>σ_paired 0.00211 · σ_seed 0.001741 · 순위 문턱 0.0036</td></tr>
+  </table>
+
+  <div class="callout good">
+    <p>가장 값이 나가는 산출물은 모델이 아니라 <b>“무엇이 개선인지 판정하는 절차”</b>입니다.</p>
+  </div>
+</section>
+
+<!-- 21 -->
+<section class="slide" data-page="21">
+  <div class="kicker">부록</div>
+  <h2>예상 질문과 답</h2>
+
+  <div class="cols">
+    <div>
+      <h3>“개선을 시도는 했나요?”</h3>
+      <p class="small">세 사이클, 후보 여덟 개, 학습 수백 회를 돌렸습니다.
+      M5 하나만 해도 학습 96회 · 2,627초입니다. <b>시도했고 게이트가 기각했습니다.</b></p>
+
+      <h3>“문턱이 너무 보수적인 것 아닌가요?”</h3>
+      <p class="small">문턱은 <b>실측한 잡음</b>에서 나왔습니다(σ_seed는 학습 12회로 직접 측정).
+      그리고 문턱을 낮췄어도 <b>조건 B(부호 9/9)</b>가 셋 다 걸립니다 —
+      크기가 아니라 <b>부호가 흔들리는</b> 것이 문제입니다.</p>
+
+      <h3>“Public이 더 높은 파일을 왜 안 냅니까?”</h3>
+      <p class="small">S7의 Public 우위는 <b>0.094σ</b>이고, 매끄러운 성분에서는 <b>졌습니다</b>.
+      같은 사이클에서 <b>로컬로 구분 안 되는 둘이 Public에서 1.4σ 벌어진 것</b>을 관측했습니다 —
+      이 크기는 정보가 아닙니다.</p>
+    </div>
+    <div>
+      <h3>“외부 데이터는 왜 안 썼나요?”</h3>
+      <p class="small">규칙 확인 전 보류했고 이후에도 도입하지 않았습니다.
+      2차 검증에서 출처·라이선스·수집시각을 증빙해야 하는 리스크 대비
+      기대 이득이 불확실했습니다.</p>
+
+      <h3>“앙상블은 보통 되는 방법 아닌가요?”</h3>
+      <p class="small">맞습니다. 그리고 <b>이번에도 됐습니다</b> —
+      매끄러운 성분에서 9/9로 이겼고 분산 감소 식과 1.05배 안에서 일치했습니다.
+      다만 <b>목적함수의 절반이 계단</b>이라 그 이득이 점수로 환산되지 않았습니다.</p>
+
+      <h3>“그래서 다음엔 뭘 하시겠습니까?”</h3>
+      <p class="small">둘입니다. ① <b>성분별 조건 설계</b> — 계단 성분에는 분산 감소가 아니라
+      경계 개입 수단을 붙입니다. ② <b>딥러닝 시계열</b> — 유일하게 안 열어 본 축이고,
+      배관에 필요한 시간을 확보한 상태에서 같은 사전 등록 절차로 채점합니다.</p>
+    </div>
+  </div>
+  <p class="tiny" style="margin-top:auto">모든 수치의 출처는 커밋된 노트북 출력과 설계 문서 07·08·09·10에 있습니다.
+  그림은 <code>scripts/make_srp_figures.py</code>가 같은 상수로 생성합니다.</p>
+</section>
+
+</body>
+</html>
