@@ -158,6 +158,12 @@ baram-2026-wind-power-forecasting/
 - [x] 평가 산식 재현 코드와 metric 노트북 작성
 - [x] 베이스라인 재현 학습·추론 파이프라인 구축
 - [x] 제출 검증 CLI와 실행 registry 구축
+- [x] 아홉 fold 채점 체계와 잡음 척도 실측 (`σ_paired` 0.00211 · 순위 문턱 0.0036)
+- [x] `lgbm_pooled` + `bias_metric` 승격과 리더보드 제출 7회 (S1~S7)
+- [x] 사전 등록 사이클 M9·M4·M5 판정 — **후보 여덟 전부 기각, 운영 조합 불변**
+- [x] 전이율 측정(M10) — 로컬에서 작은 것은 2025에서도 작다 (셋 다 증폭 아님)
+- [x] 발표 슬라이드 21장과 Short Research Paper ([reports/](reports/))
+- [ ] **마감 전 최종 채점 파일을 S3(`1511550`)로 되돌리기** — 대회가 S7을 자동 선택한 상태
 
 작업 진척: [프로젝트 대시보드](dev/dashboard/index.html)
 
