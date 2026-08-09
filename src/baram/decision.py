@@ -64,7 +64,7 @@ SPREAD_FLOOR = 0.005
 DECISION_GRID = BIAS_GRID
 
 # 행 묶음 크기. `(chunk, grid, segments)` 임시 배열의 크기를 정한다.
-DEFAULT_CHUNK = 2048
+DEFAULT_CHUNK = 512
 
 
 # --------------------------------------------------------------------------------------
