@@ -15,6 +15,7 @@
 | [08-physical-spatial-features.md](08-physical-spatial-features.md) | P1 물리·공간 피처 fold 판정 설계(M4) · arm 3종(전단·hub / 밀도·풍력밀도 / source spread), 노트북 20 측정 설계, 채택 조건 A~F 사전 등록, 현장 실측(터빈 제원·두 source의 지면 고도 차·전단지수·밀도), 구현 위험 · **완료 — 세 arm 전부 기각, 통제군 550 피처 유지(6절)** |
 | [09-transfer-rate-submissions.md](09-transfer-rate-submissions.md) | 전이율 측정 제출 사전 등록(M10) · S5~S8이 재는 것은 후보가 아니라 **로컬 fold Δ가 2025로 얼마나 옮겨오는가**. 증폭 판정선·잡음 척도를 결과 이전에 고정, 넷 다 **최종 채점 후보 아님**(최종은 S3 유지) · **사이클 종합 완료 — S5·S6·S7 셋 다 증폭 아님. "로컬에서 작은 것은 2025에서도 작다"(16.5절). S8은 미제출** |
 | [10-fold-oof-ensemble.md](10-fold-oof-ensemble.md) | fold OOF 앙상블 사전 등록(M5) · 후보 E1(시드 평균) · E2(모델 평균) · E3(계층 평균), 단순 평균만 쓰고 가중치를 fit하지 않는다, 채택 조건 A~F와 반증 조건 사전 등록, **CatBoost 채택 + 실행처는 로컬**(측정 근거 3.2절) · **사이클 종료 — E1·E2·E3 셋 다 기각, 운영 불변**(12~16절). 기전은 실재하나 `total`의 절반에만 닿았다 — `Δ(1-NMAE)` 9/9인데 `FICR`이 계단이라 밴드를 못 건넜다. `ρ_e` 첫 실측(같은 계열 `0.9877` · 다른 계열 `0.9673`) |
+| [11-residual-decomposition-and-final-week-plan.md](11-residual-decomposition-and-final-week-plan.md) | 잔차 분해 진단 사전 등록(M11)과 마지막 주 계획 · 총점 개선의 88%가 `FICR`을 통과하고 오라클 상한 회수율이 18%라는 근거로 남은 두 축(**M12** 조건부 결정규칙 · **M13** 시퀀스 신경망 + SCADA 보조 타깃)을 연다 · **채택 조건을 성분별 A~G로 개정**(부호 `9/9 → 7/9`, 밴드 순증 E와 창 부호 G 신설 — M12·M13에만 적용하고 소급하지 않는다) · 시퀀스 신경망 실행처를 **Colab Pro GPU**로 열되 `lgbm`·`cat`은 로컬 유지 |
 
 ## 작성 전제
 
