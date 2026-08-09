@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM M5 블록 3 마감 + 블록 4 — 앙상블 셋 다 기각 · 통제군 유지</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; margin-bottom:18px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  pre { background:#0b0d11; border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; font-size:.85rem; }
+  .num { font-variant-numeric:tabular-nums; }
+  .ok { color:var(--done); }
+  .no { color:var(--bad); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>M5 블록 3 마감 + 블록 4 — <strong>앙상블 셋 다 기각.</strong> 통제군을 유지한다</h1>
+  <div class="sub">2026-08-09 KST · M5 블록 3 마감 + 블록 4(설계서 10 7.2절) · 브랜치 <code>feature/dev-dongwon05253-fold-oof-ensemble-verdict</code> · 마감까지 <strong>5일 19시간</strong></div>
+
+  <div class="panel">
+    <h2>결론부터</h2>
+    <div class="bad">
+      <strong>E1·E2·E3 셋 다 기각. 운영 조합은 바뀌지 않는다.</strong>
+      조건 B(<code>Δ(total)</code> 아홉 fold 전부 양수)가 <strong>5/9 · 7/9 · 7/9</strong>로 셋 다 실패했다.
+      설계서 10 5절이 "여섯을 전부 통과해야 채택"이라고 결과 이전에 못 박았다.
+      운영은 <code>lgbm_pooled</code> · <code>bias_metric</code>(narrow, <code>b</code>=+0.060) ·
+      <code>spatial_idw2_all_group</code>(550) · seed <strong>42</strong> 그대로이고,
+      <strong>제출하지 않으며 최종 채점은 S3다.</strong>
+    </div>
+    <div class="decision">
+      <strong>조건 A 재현 게이트가 통과했다 — 그래서 이 Δ들을 판정에 쓸 수 있다.</strong>
+      통제군 아홉 fold가 노트북 16·19·20·21과 <strong>정밀 대조 18/18 정확히 <code>0.000e+00</code></strong>이다.
+      여기가 깨졌다면 아래 숫자는 앙상블이 아니라 배관을 재는 값이었다.
+    </div>
+    <div class="warn">
+      <strong>기전은 실재한다. 그런데 <code>total</code>의 절반에만 닿는다.</strong>
+      <code>Δ(1-NMAE)</code>는 E2·E3에서 <strong>두 분할 방식 모두 9/9 양수</strong>이고
+      4.2절 식의 예측과 <strong>1.05~1.08배</strong> 안에서 맞는다. 분산은 실제로 줄었다.
+      그런데 <code>FICR</code>은 계단 함수라 그 감소가 <strong>6%·8% 경계를 건너오게 만들지 못했다</strong>
+      (<code>Δ(FICR)</code> 부호 4/9 · 6/9 · 4/9 — 동전 던지기와 구분되지 않는다).
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>1. 실행 결과 — 사용자 로컬 22코어</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>항목</th><th>등록 추정</th><th>실측</th></tr>
+      <tr><td>학습 횟수</td><td>96회</td><td class="ok"><strong>96회</strong> — 사전 등록과 일치</td></tr>
+      <tr><td>총 시간</td><td><span class="num">3,631 s</span> (≈61분)</td><td class="num"><strong>2,627 s</strong> (≈44분) · <strong>0.72배</strong></td></tr>
+      <tr><td><code>lgbm</code> fold 1회</td><td><span class="num">19.1 s</span></td><td class="num">14.68 s</td></tr>
+      <tr><td><code>cat</code> fold 1회</td><td><span class="num">94 s</span></td><td class="num">65.44 s (최대 98.2 s)</td></tr>
+      <tr><td><code>cat</code>/<code>lgbm</code> 배수</td><td>4.92배</td><td class="num"><strong>4.46배</strong></td></tr>
+      <tr><td>코드 셀</td><td>16개</td><td class="ok">16/16 순차 실행(<code>ec=1~16</code>) · error 출력 <strong>0건</strong></td></tr>
+    </table>
+    </div>
+    <div class="decision">
+      <strong>실행처 재평가 트리거(설계서 10 3.3절) 둘 다 발동하지 않았다</strong> —
+      노트북 <span class="num">2,627 s</span> / <span class="num">10,800 s</span>,
+      <code>cat</code> 최대 <span class="num">98.2 s</span> / <span class="num">180 s</span>.
+      <strong>로컬 22코어 유지.</strong> GPU는 쓰지 않았다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>2. 측정 게이트 (설계서 10 9.2절) — 전부 통과</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>확인</th><th>기대</th><th>실측</th></tr>
+      <tr><td><strong>조건 A 재현 게이트</strong></td><td>절대차 <code>0.0</code></td><td class="ok"><strong>최대 절대차 0.000e+00 · 정밀 0 항목 18/18</strong></td></tr>
+      <tr><td>분해 항등식</td><td><code>&lt; 1e-15</code></td><td class="ok"><strong>1.110e-16</strong></td></tr>
+      <tr><td><code>ρ_e</code> 보고</td><td>실측해 보고</td><td class="ok">쌍 6종 · OOF와 fold 양쪽</td></tr>
+      <tr><td>성분 분해</td><td>아홉 fold 전부</td><td class="ok"><code>total</code>·<code>1-NMAE</code>·<code>FICR</code> 분리</td></tr>
+      <tr><td>시각화</td><td>PNG 열어 겹침 확인</td><td class="ok">3/3 확인 — 범례 축 밖, 겹침 없음</td></tr>
+      <tr><td>프리셋 4종 sha256</td><td>불변</td><td class="ok">4/4 True</td></tr>
+      <tr><td>통제군 경로 불변</td><td>—</td><td class="ok">후보=구성원 차이 <strong>0.00e+00</strong> · <code>b</code> 차이 <strong>0.00e+00</strong></td></tr>
+    </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>3. <code>ρ_e</code> 실측 — 3.1절의 근거는 맞았다</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>쌍</th><th>계열</th><th><code>ρ_e</code> (OOF)</th></tr>
+      <tr><td><code>lgbm_s42</code> · <code>lgbm_s43</code></td><td>같음</td><td class="num">0.987784</td></tr>
+      <tr><td><code>lgbm_s42</code> · <code>lgbm_s44</code></td><td>같음</td><td class="num">0.987806</td></tr>
+      <tr><td><code>lgbm_s43</code> · <code>lgbm_s44</code></td><td>같음</td><td class="num">0.987660</td></tr>
+      <tr><td><code>lgbm_s42</code> · <code>cat_s42</code></td><td><strong>다름</strong></td><td class="num"><strong>0.966675</strong></td></tr>
+      <tr><td><code>lgbm_s43</code> · <code>cat_s42</code></td><td><strong>다름</strong></td><td class="num">0.967176</td></tr>
+      <tr><td><code>lgbm_s44</code> · <code>cat_s42</code></td><td><strong>다름</strong></td><td class="num">0.968087</td></tr>
+    </table>
+    </div>
+    <div class="decision">
+      <strong>같은 계열 0.9877 vs 다른 계열 0.9673.</strong>
+      설계서 10 3.1절이 "계열이 다르면 덜 닮는다"를 근거로 CatBoost를 넣었고
+      <strong>그 근거는 실측을 견뎠다.</strong> 그리고 4.2절의 축소배수 식도 맞았다 —
+      예측 <code>Δ(1-NMAE)</code> E1 <span class="num">+0.000520</span> vs 실측 <span class="num">+0.000481</span>(1.081배),
+      E2 <span class="num">+0.001063</span> vs 실측 <span class="num">+0.001111</span>(<strong>1.045배</strong>).
+      반증 조건 1의 문턱은 2배다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>4. 조건 A~F 채점 — 설계서 10 5절 그대로</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>#</th><th>조건</th><th>E1 시드 평균</th><th>E2 모델 평균</th><th>E3 계층 평균</th></tr>
+      <tr><td><strong>A</strong></td><td>재현 게이트 (절대차 0.0)</td><td class="ok">통과</td><td class="ok">통과</td><td class="ok">통과</td></tr>
+      <tr><td><strong>B</strong></td><td><code>Δ(total)</code> 9/9 양수</td><td class="no"><strong>5/9 실패</strong></td><td class="no"><strong>7/9 실패</strong></td><td class="no"><strong>7/9 실패</strong></td></tr>
+      <tr><td><strong>C</strong></td><td>크기 (&gt; 0.0036 확정)</td><td class="num">+0.000298 둘째 칸</td><td class="num">+0.000669 둘째 칸</td><td class="num">+0.000494 둘째 칸</td></tr>
+      <tr><td><strong>D</strong></td><td>−0.001473 후 재판정</td><td class="no num">−0.001175 미달</td><td class="no num">−0.000804 미달</td><td class="no num">−0.000979 미달</td></tr>
+      <tr><td><strong>E</strong></td><td><code>Δ(1-NMAE)</code> 9/9 음수 아님</td><td class="ok">통과 (음수 1/9)</td><td class="ok">통과 (음수 0/9)</td><td class="ok">통과 (음수 0/9)</td></tr>
+      <tr><td><strong>F</strong></td><td>3블록 ↔ 마지막 블록 일치</td><td class="no"><strong>불일치 실패</strong></td><td class="ok">통과</td><td class="ok">통과</td></tr>
+    </table>
+    </div>
+    <div class="bad">
+      <strong>잠정이 아니라 기각이다.</strong> 조건 C가 셋 다 둘째 칸이라 "잠정"으로 읽고 싶어지지만,
+      5절은 C 하나로 판정하지 않는다. <strong>B가 실패하면 5.3절 셋째 칸</strong>이고 잠정 칸으로
+      내려가지 않는다. 그리고 <strong>잠정이었더라도 운영은 옮기지 않는다</strong> —
+      결정 로그 10이 결과 이전에 그렇게 못 박았다(학습 비용이 <code>K</code>배로 고정된다).
+    </div>
+    <div class="decision">
+      <strong>판정은 두 겹으로 지지된다.</strong> 조건 B의 축을 <code>Δ(1-NMAE)</code>로 바꿔 보면
+      E2·E3가 <strong>9/9로 B를 통과</strong>하지만, C는 여전히 둘째 칸이고 D 보정 후 음수라
+      <strong>잠정</strong>에 그친다 — 5.3절이 잠정에서 운영 이동을 막는다.
+      확정에 필요한 <code>Δ(total) &gt; 0.005073</code>은 실측 최댓값 <span class="num">+0.000669</span>의
+      <strong>7.6배</strong>다. <strong>어느 축으로 읽어도 확정은 나오지 않는다.</strong>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>5. 성분이 답을 갈랐다 — <code>1-NMAE</code>는 이겼고 <code>FICR</code>이 무력했다</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>후보</th><th><code>Δ(total)</code></th><th>부호</th><th><code>Δ(1-NMAE)</code></th><th>부호</th><th><code>Δ(FICR)</code></th><th>부호</th><th>4.2절 밴드</th></tr>
+      <tr><td><strong>E1</strong></td><td class="num">+0.000298</td><td>5/9</td><td class="num">+0.000481</td><td>8/9</td><td class="num">+0.000116</td><td>4/9</td><td>무력</td></tr>
+      <tr><td><strong>E2</strong></td><td class="num">+0.000669</td><td>7/9</td><td class="num">+0.001111</td><td class="ok"><strong>9/9</strong></td><td class="num">+0.000227</td><td>6/9</td><td>무력</td></tr>
+      <tr><td><strong>E3</strong></td><td class="num">+0.000494</td><td>7/9</td><td class="num">+0.001243</td><td class="ok"><strong>9/9</strong></td><td class="num">−0.000256</td><td>4/9</td><td>무력</td></tr>
+    </table>
+    </div>
+    <div class="warn">
+      <strong>설계서 10 4.2절이 결과 이전에 "이 사이클이 실제로 재는 것은 <code>FICR</code>이
+      정산 밴드를 얼마나 건너오는가"라고 등록했다. 답: 건너오지 않았다.</strong>
+      셋 다 <code>−0.003 ~ +0.003</code> 구간이라 기각 밴드도 잠정 밴드도 아닌 <strong>무력</strong>이다.
+      <code>FICR</code>을 계단 함수라 부르며 예측하지 않은 이유가 여기서 값으로 확인됐다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>6. 근거 채점 — 반증 조건 [3]이 걸렸다</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>#</th><th>반증 조건</th><th>실측</th><th>걸림</th></tr>
+      <tr><td>1</td><td><code>Δ(1-NMAE)</code>가 식과 2배 이상 어긋남</td><td class="num">1.081배 · 1.045배</td><td class="ok">아니오</td></tr>
+      <tr><td>2</td><td><code>Δ(E1) &gt; Δ(E2)</code></td><td class="num">+0.000298 &lt; +0.000669</td><td class="ok">아니오</td></tr>
+      <tr><td><strong>3</strong></td><td><code>Δ(E3)</code>가 <code>[+0.000669, +0.000967]</code> 밖</td><td class="num"><strong>+0.000494</strong></td><td class="no"><strong>예</strong></td></tr>
+      <tr><td>4</td><td><code>Δ(total)&gt;0</code>인데 <code>Δ(1-NMAE)</code> 9/9 음수</td><td>음수 1/9 · 0/9 · 0/9</td><td class="ok">아니오</td></tr>
+      <tr><td>5</td><td><code>ρ_e &lt; 0.70</code></td><td class="num">0.9667 ~ 0.9877</td><td class="ok">아니오</td></tr>
+    </table>
+    </div>
+    <div class="bad">
+      <strong>반증 3 — 4.5절 (b)의 부등식은 축을 잘못 걸었다.</strong>
+      부등식 <code>max(Δ(E1),Δ(E2)) ≤ Δ(E3) ≤ Δ(E1)+Δ(E2)</code>은 분산 감소 논리에서 유도됐고
+      <strong><code>1-NMAE</code> 축에서는 정확히 성립한다</strong>
+      (<code>[+0.001111, +0.001592]</code> 안에 <code>+0.001243</code>).
+      깨진 것은 <code>FICR</code> 축이고 <code>total</code>이 그 절반을 물려받았다.
+      <strong>같은 문서 4.2절이 <code>FICR</code>을 "예측할 수 없는 계단 함수"라 선언해 놓고,
+      4.5절 (b)가 그 성분이 절반인 <code>total</code>에 분산 감소 부등식을 걸었다</strong> —
+      등록 시점의 내부 모순이다.
+    </div>
+    <div class="warn">
+      <strong>5.1절의 "9/9는 기전의 직접 검정"도 축을 가르지 않았다.</strong>
+      대수적 성질은 실재했고 fold를 가리지 않았다 — <code>Δ(1-NMAE)</code>가 E2·E3에서
+      <strong>3블록·마지막 블록 양쪽 모두 9/9</strong>다. 그런데 조건 B는 <code>total</code>에 걸려 있고
+      <code>total</code>의 절반인 <code>FICR</code>은 부호가 거의 무작위다.
+      즉 <strong><code>total</code>에 9/9를 요구하는 것은 기전 검정에 더해 계단 잡음까지
+      아홉 번 연속 양수이기를 요구하는 것</strong>이다.
+      <strong>그래도 조건 B의 축을 바꾸지 않는다</strong> — 결과를 보고 축을 옮기는 것은 사후 조정이고,
+      5.2절이 <code>σ_seed</code>에 대해 내린 판단과 같은 형식이다. 다음 사이클의 조건 설계에 넘긴다.
+    </div>
+    <div class="warn">
+      <strong>6.1절 예상 결말은 빗나갔다.</strong> "둘째 칸(잠정)이 가장 그럴듯"이라 적었으나
+      나온 것은 <strong>셋째 칸(B 실패)</strong>이다. 빗나간 근거가 5.1절이므로
+      <strong>하나의 결함이 두 곳에서 드러났다.</strong>
+      다만 <strong>"확정은 낮다"는 예상은 맞았다</strong> — 4.2절의 계산은 결과 이전에 나왔고 정확했다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>7. 4.5절 (d)가 고른 것 — 기록만</h2>
+    <div class="decision">
+      <code>Δ(E3) − Δ(E2) = <strong>−0.000175</strong></code> 로 <code>0.001</code> 미만이므로
+      4.5절 (d)의 규칙대로 <strong>E2를 고른다.</strong> 규칙은 발동했고 규칙이 고른 것은 E2다.
+      다만 E2도 기각이므로 이것은 "만약 채택했다면"의 기록이며 운영을 옮기지 않는다.
+      <strong>실측은 (d)가 상정한 상황보다 강했다</strong> — E3는 E2를 <strong>이기지 못했다.</strong>
+      학습 3배를 쓸 이유가 이득이 작아서가 아니라 <strong>이득이 없어서</strong> 없다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>8. 검증</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>게이트</th><th>결과</th></tr>
+      <tr><td><code>pytest -q</code></td><td class="ok"><strong>510 passed</strong> — 기준선 그대로(<code>src/</code> 변경 0)</td></tr>
+      <tr><td><code>check_notebook_integrity.py</code></td><td class="ok"><strong>23개 통과</strong> · 실행 대기 <strong>0개</strong> — 노트북 22 줄을 지웠다</td></tr>
+      <tr><td>노트북 JSON 정규형</td><td class="ok">이미 정규형(<code>indent=1</code> · <code>ensure_ascii=False</code> · LF) · <strong>왕복 바이트 동일 확인</strong></td></tr>
+      <tr><td>error 출력 · 대체문자 · <code>???</code></td><td class="ok">전부 0</td></tr>
+      <tr><td>그림 3장 PNG</td><td class="ok">열어서 겹침 확인 — <code>reports/figures/nb22/</code>(<code>.gitignore</code> 대상)</td></tr>
+      <tr><td>CI(GitHub Actions)</td><td class="no">돌지 않는다 — Actions가 flagged라 404. <strong>로컬이 유일한 게이트다</strong></td></tr>
+    </table>
+    </div>
+    <div class="decision">
+      <strong>설계서 10의 4·5절은 한 글자도 고치지 않았다.</strong>
+      실측·판정·근거 채점은 전부 <strong>새 절(12~16절)</strong>로만 붙였다.
+      결과를 보고 사전 등록을 고치면 그 문서는 아무것도 지키지 못한다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>9. 부수 관측 — 판정에 쓰지 않는다</h2>
+    <ul>
+      <li><strong><code>narrow</code> 그리드 경계 포화</strong> — 보정 fit 48회 중 <strong>28회가 끝(<code>±0.060</code>)에 붙었다.</strong>
+      통제군도 6창 중 4창이 <code>b = +0.060</code>이다. <strong><code>wide</code>를 다시 여는 근거가 아니다</strong> —
+      M9이 아홉 fold에서 기각했고(<span class="num">−0.001493</span>) 설계서 10 8절이 재탐색을 닫았다</li>
+      <li><strong>fit 이득과 fold Δ의 부호가 창마다 어긋난다</strong> — 설계서 07 12.2절의
+      "fit에서 크게 당긴 쪽일수록 fold에서 더 크게 잃는다"가 보정 축에서 다시 관측됐다</li>
+      <li><strong>E3 계층 구조가 실제로 구현됐다</strong> — 계층 평균과 평평한 가중의 최대 차이
+      <span class="num">3.64e-12</span>(부동소수 반올림 수준)</li>
+    </ul>
+  </div>
+
+  <div class="panel">
+    <h2>10. 하지 않은 것</h2>
+    <ul>
+      <li><strong>설계서 10 4·5절 수정</strong> — 실측은 새 절로만</li>
+      <li><strong>조건 B의 축 변경</strong> — 결함을 채점만 하고 판정에는 쓰지 않았다(13.3절이 결론 불변을 보였다)</li>
+      <li><strong>운영 조합 이동</strong> · <strong>제출</strong> — 셋 다 기각이므로</li>
+      <li><strong><code>σ_paired</code>·<code>σ_seed</code>·순위 문턱 재측정</strong> — <code>0.00211</code>·<code>0.001741</code>·<code>0.0036</code>을 썼다</li>
+      <li><strong>노트북 16·19·20·21 재실행</strong> — 커밋된 출력이 판정의 기록이다</li>
+      <li><strong>발표·SRP(블록 5)</strong> · <strong>S8 제출</strong> — 블록 5와 그 뒤다</li>
+      <li><strong>sidecar <code>environment</code>에 부스터 버전 추가</strong> — metadata 바이트가 바뀌어 재현 게이트를 깬다. S8 전에 별도 블록으로</li>
+    </ul>
+  </div>
+
+  <div class="panel">
+    <h2>11. 미해결 — 최종 채점 파일</h2>
+    <div class="bad">
+      <strong>대회 사이트의 최종 채점은 여전히 S7(<code>1515623</code>)이고 ledger는 S3(<code>1511550</code>)다.</strong>
+      <strong>마지막 제출 이후 마감(2026-08-14 10:00 KST) 전에 한 번 되돌린다</strong>(설계서 10 11절).
+      <strong>M5가 운영을 바꾸지 않았으므로 이 항목은 그대로 유효하다.</strong> 블록 5 체크리스트에 남는다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>12. 다음 — 블록 5(발표·SRP)가 마감에 걸린다</h2>
+    <ul>
+      <li><strong>블록 5</strong> — 발표 자료 · Short Research Paper(설계서 04 8절).
+      <strong>M5는 운영을 바꾸지 않았다는 것을 산출물에 명시</strong>한다</li>
+      <li><strong>S8은 블록 5 뒤에만</strong> — 자격선 <code>Φ(d) ≥ 0.60</code> 미달(<span class="num">0.556</span>),
+      남는 값어치는 증폭 검정 하나이고 M10이 이미 셋을 재서 셋 다 증폭이 아니었다</li>
+      <li><strong>최종 채점 S3 복귀</strong> — 마지막 제출 직후</li>
+      <li><strong>남긴 자산</strong> — <code>ρ_e</code> 실측(이 저장소가 갖지 못했던 값) ·
+      <code>CatBoostPooledBundle</code> 배관 · <strong>성분이 다른 기전을 가지면 조건을 성분별로 걸어야 한다</strong>는 관측</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
