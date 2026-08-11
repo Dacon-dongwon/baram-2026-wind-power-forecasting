@@ -735,13 +735,22 @@ def train_arm(
 
   표준화는 **창의 학습 텐서**에서만 fit한다. 예측 텐서에는 같은 변환을 걸기만 한다.
 
-  > **점추정 arm의 손실은 `[0, 1]`로 clip한 뒤 낸다.** 라벨이 capacity factor라
-  > `y ∈ [0, 1]`은 정의이고, clip 뒤의 값이 곧 채점되는 값이므로 이렇게 두어야 손실이
-  > 그 창의 `total`의 soft 판과 **문자 그대로** 같아진다 —
-  > `calibration.Calibration.__call__`이 fit 단계와 적용 단계를 같은 함수로 지나게 한
-  > 것과 같은 계약이다. 대가는 명시해 둔다: `clamp`는 구간 밖에서 기울기가 0이라
-  > `p > 1`인 행은 그 스텝에 기울기를 기여하지 않는다. 파라미터는 전 행이 공유하므로
-  > 행이 갇히지는 않으며, 갇히더라도 채점값은 clip된 `1.0`으로 같다.
+  > **`[0, 1]` clip은 최종 출력에만 걸고 손실 안에는 두지 않는다** (설계서 13 3.4절이
+  > 요구하는 것도 "최종 출력"이다). 처음에는 반대로 두었다 —
+  > `calibration.Calibration.__call__`이 fit과 적용을 같은 함수로 지나게 한 계약을
+  > 그대로 옮기면 손실이 그 창의 `total`의 soft 판과 문자 그대로 같아지기 때문이다.
+  > **그 이식이 틀렸고, 대역 dry run이 값으로 잡았다.**
+  >
+  > `clamp`는 구간 밖에서 기울기가 정확히 0이다. 출력 채널 하나가 **전 행에서** 구간
+  > 밖으로 나가면 그 채널의 헤드 파라미터는 기울기를 한 방울도 못 받고 **영구히
+  > 죽는다** — 40에폭 dry run에서 `W_2022_2023H1`의 N2가 Group 3 평균 이용률
+  > `0.000000`으로 정확히 그렇게 됐다. 그 창은 G3 라벨이 18개월 중 6개월뿐이라
+  > 초기에 음수로 내려가기 쉽고, 한 번 내려가면 돌아올 경로가 없다.
+  >
+  > `calibration`의 계약이 안전했던 이유는 그쪽이 **스칼라 `b` 하나의 격자 탐색**이라
+  > 기울기가 아예 없기 때문이다. 경사하강법에 같은 계약을 옮기면 죽은 채널이 생긴다.
+  > 손실을 원 출력에서 내면 L1 항의 기울기가 언제나 `y ∈ [0, 1]` 쪽을 가리키므로
+  > 예측은 스스로 구간 안으로 들어오고, 구간 안에서는 두 목적함수가 같다.
   """
   spec = ARM_SPECS[arm]
   settings = dict(SEQUENCE_PARAMS if params is None else params)
@@ -804,12 +813,13 @@ def train_arm(
       mainTerm = float(objective.detach())
       ficrTerm = float("nan")
     else:
-      point = flatMain.clamp(0.0, 1.0)
+      # **clip하지 않는다.** 아래 docstring 참조 — `clamp`를 손실 안에 두면 구간 밖으로
+      # 나간 출력 채널이 기울기를 한 방울도 못 받아 영구히 죽는다.
       objective = soft_total_loss(
-        point, actual, index, tau=tau, include_ficr=spec.loss == "soft_total"
+        flatMain, actual, index, tau=tau, include_ficr=spec.loss == "soft_total"
       )
       with torch.no_grad():
-        mainTerm = float(soft_total_loss(point, actual, index, tau=tau, include_ficr=False))
+        mainTerm = float(soft_total_loss(flatMain, actual, index, tau=tau, include_ficr=False))
       ficrTerm = float(objective.detach()) - mainTerm
 
     auxTerm = float("nan")

@@ -642,6 +642,27 @@ def testTrainingIsBitIdenticalUnderTheSameSeedAndThreadCount(arm):
   assert first.predictions.shape == (predict.shape[0], BLOCK_HOURS, ARM_SPECS[arm].main_outputs)
 
 
+def testLossKeepsGradientForPredictionsOutsideTheUnitInterval():
+  """**`clamp`를 손실 안에 두면 구간 밖 출력 채널이 영구히 죽는다.**
+
+  40에폭 대역 dry run에서 `W_2022_2023H1`의 N2가 Group 3 평균 이용률 정확히
+  `0.000000`으로 잡혔다 — 그 채널이 전 행에서 음수로 내려간 뒤 `clamp`의 기울기 0이
+  돌아올 경로를 막았다. clip은 **최종 출력에만** 걸고 손실은 원 출력에서 낸다.
+  이 검사가 그 회귀를 막는다.
+  """
+  actual = np.full((40, 3), 0.5)
+  index = scored_index(actual)
+  predicted = torch.full((40, 3), -0.5, dtype=torch.float64, requires_grad=True)
+  soft_total_loss(predicted, torch.tensor(actual), index).backward()
+
+  gradient = predicted.grad
+  assert gradient is not None
+  # 세 채널 **전부**가 기울기를 받아야 한다 — 하나라도 0이면 그 채널은 죽은 것이다.
+  assert (gradient.abs().sum(axis=0) > 0).all()
+  # 기울기는 `y` 쪽(위)을 가리켜야 한다: 손실을 줄이려면 예측이 올라가야 한다.
+  assert (gradient < 0).all()
+
+
 def testPointArmsClipTheirOutputToTheUnitInterval():
   train, labels, predict = makeTinyProblem(seed=6)
   run = train_arm(
