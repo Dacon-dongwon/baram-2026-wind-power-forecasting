@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM M13 — 노트북 25 구현. 배관과 게이트 여섯을 세웠다</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; margin-bottom:18px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  pre { background:#0b0d11; border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; font-size:.85rem; }
+  .num { font-variant-numeric:tabular-nums; }
+  .ok { color:var(--done); }
+  .no { color:var(--bad); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>M13 노트북 25 구현 — <strong>배관과 게이트 여섯을 세웠다. 실행은 사용자에게 넘긴다</strong></h1>
+  <div class="sub">2026-08-11 KST · M13(<a href="../../../docs/design/13-sequence-net-scada.md">설계서 13</a>) · 브랜치 <code>feature/dev-dongwon05253-sequence-net-lab</code> · 마감 2026-08-14 10:00 KST</div>
+
+  <div class="panel">
+    <h2>이 블록이 한 것</h2>
+    <div class="decision">
+      <strong><code>src/baram/sequence.py</code>(신설 · 약 1,000줄)와 노트북 25(55셀)를 만들고
+      대역 dry run으로 전 셀을 실제 데이터 위에서 검증했다.</strong>
+      학습 48회는 30분을 넘으므로 저장소 관행대로 <strong>사용자가 직접 실행</strong>하고
+      <code>notebooks/pending_execution.txt</code>에 등록했다.
+    </div>
+    <p>PR #21(설계서 13 사전 등록)은 이 세션 시작 시점에 머지돼 있었다
+       (2026-08-11 05:58 UTC · <code>origin/main</code> = <code>517f535</code>).</p>
+    <div class="warn">
+      <strong>설계서 13의 0~9절은 한 글자도 고치지 않았다.</strong> 이 블록은 그 문서를
+      집행하는 코드만 썼고, 실측은 노트북 25가 돈 뒤 10절로만 붙인다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>사전 등록 값이 코드에서 그대로 재현됐다</h2>
+    <p>설계서가 결과 이전에 적은 숫자를 구현이 <strong>다시 계산해서</strong> 맞혔다.
+       맞히지 못했다면 설계서나 구현 중 하나가 틀린 것이다.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>등록값</th><th>구현이 계산한 값</th><th>판정</th></tr>
+      <tr><td>파라미터 N1 = D1 <code class="num">730,755</code></td><td class="num">730,755</td><td class="ok">일치</td></tr>
+      <tr><td>파라미터 N2 <code class="num">735,124</code></td><td class="num">735,124</td><td class="ok">일치</td></tr>
+      <tr><td>파라미터 D2 <code class="num">737,694</code></td><td class="num">737,694</td><td class="ok">일치</td></tr>
+      <tr><td>창별 완전 블록 729·546·545·365·364·364</td><td class="num">729·546·545·365·364·364</td><td class="ok">일치</td></tr>
+      <tr><td>τ = 0.01에서 π_τ(0.03/0.07/0.12) = 3.93 / 2.46 / 0.06</td><td class="num">3.93 / 2.46 / 0.06</td><td class="ok">일치</td></tr>
+      <tr><td><code>L_total = 0.5 − total</code> (τ → 0)</td><td class="num">절대차 &lt; 1e-9</td><td class="ok">일치</td></tr>
+      <tr><td>48회 학습 소요 <strong>약 2.0시간</strong></td><td class="num"><strong>1.9~2.4시간</strong> (아래 참조)</td><td class="ok">안에 든다</td></tr>
+    </table>
+    </div>
+    <div class="warn">
+      <strong>블록 경계는 코드가 아니라 assert가 지킨다.</strong> 피처 행렬에는 시각 컬럼이 없다
+      (<code>_assemble_matrix()</code>가 <code>forecast_kst_dtm</code>을 drop한다). 행의 정체성은
+      호출자가 넘긴 <code>time_index</code>의 위치 순서 하나에 걸려 있어서,
+      <code>build_block_layout()</code>이 블록마다 시작 01시·끝 00시·span 23시간·24행을 검사하고
+      <strong>중복 시각·불완전 블록·0~23이 아닌 위치</strong>를 전부 예외로 막는다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>게이트 여섯 — 설계서 13 4.5절을 코드로</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>#</th><th>게이트</th><th>구현</th></tr>
+      <tr><td>①</td><td>단위</td><td><code>assert_utilisation()</code> — arm별 평균 이용률이 0.05~0.95 밖이면 중단</td></tr>
+      <tr><td>②</td><td>블록 정렬·조립</td><td><code>assert_block_assembly()</code> — 블록 형상 + <strong>예보 커버리지</strong> + 전 컬럼 NaN 행 0개</td></tr>
+      <tr><td>③</td><td>SCADA 스케일</td><td><code>assert_scada_scale()</code> — 그룹 합계비가 0.95~1.05 밖이면 중단</td></tr>
+      <tr><td>④</td><td>보조 경로 누출</td><td><code>assert_no_scada_features()</code> + <code>assert_aux_head_isolated()</code> — <strong>보조 헤드를 떼도 주 헤드 출력이 비트 동일</strong></td></tr>
+      <tr><td>⑤</td><td>망 동일성</td><td><code>assert_shared_initialisation()</code> — 공유 <code>state_dict</code> 해시 비트 동일 + 파라미터 수 == 등록값</td></tr>
+      <tr><td>⑥</td><td>손실 건전성</td><td><code>assert_loss_health()</code> — 손실 그룹 수 == 라벨이 있는 그룹 수(W_2022는 <strong>2</strong>) · 손실이 전부 유한</td></tr>
+    </table>
+    </div>
+    <p>여기에 <strong>런타임 게이트</strong>가 하나 더 붙는다 — <code>assert_runtime()</code>이
+       <code>torch.get_num_threads() == 16</code>과 <code>torch.__version__ == "2.9.1+cpu"</code>를
+       확인한다. 스레드 16 vs 22가 <code class="num">3.199e-4</code>를 내고 그것은 요구선
+       <code class="num">0.0001741</code>의 <strong>1.84배</strong>이므로, 고정하지 않으면 그것만으로
+       조건 A ㉯가 깨진다.</p>
+    <div class="bad">
+      <strong>게이트 ②의 "전 컬럼 NaN 행 0개"는 원인 쪽에서 잡는다.</strong>
+      <code>build_window_design()</code>이 돌려주는 행렬은 <strong>이미 imputer를 지난 뒤</strong>라
+      NaN을 셀 수 없다. 그래서 검사를 "예측 시각을 두 예보 프레임이 전부 덮는가"로 둔다 —
+      <code>_align_to_time_axis()</code>가 예보 시각으로 left merge하므로 이 조건이
+      <strong>필요충분</strong>이다(calendar는 시간축 자체에서 만든다).
+      <code>all_nan_row_count()</code>도 함께 노출해 조립 직후 행렬에는 직접 걸 수 있게 했다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>대역 dry run — 에폭만 줄여 전 셀을 실제로 돌렸다</h2>
+    <p>창 여섯·arm 넷·재현 2회차·게이트 여섯·표 열·그림 다섯이 <strong>전부 실제 원자료 위에서</strong>
+       돌았다. 바꾼 것은 에폭 수 하나뿐이다.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>단계</th><th>결과</th></tr>
+      <tr><td>4에폭 dry run</td><td class="warn">셀 22에서 <strong>게이트 ①</strong> — <code>W_2022_2023</code>의 G3 평균 이용률 <code class="num">0.0068</code></td></tr>
+      <tr><td>원인 확인 (400에폭 단독)</td><td class="ok">여기까지는 인공물이 맞다 — 4에폭은 헤드가 아직 0을 못 넘은 상태이고 <strong>40·400에폭에서 0.33~0.39</strong>(라벨 평균 0.27~0.34)</td></tr>
+      <tr><td>40에폭 dry run</td><td class="no">셀 22에서 <strong>게이트 ①이 다시 걸렸다</strong> — <code>W_2022_2023H1</code>의 N2 G3 평균 이용률이 <strong>정확히 <code class="num">0.000000</code></strong></td></tr>
+      <tr><td>진단</td><td class="no"><strong>인공물이 아니라 실제 결함이었다</strong> — 손실 안의 <code>clamp</code>가 구간 밖 출력 채널의 기울기를 0으로 막아 <strong>영구히 죽였다</strong></td></tr>
+      <tr><td>수정 후 재확인</td><td class="ok">같은 창·같은 arm에서 G3 평균 이용률 <strong>40에폭 0.3704 · 400에폭 0.3110</strong> (라벨 평균 0.2800)</td></tr>
+      <tr><td>40에폭 dry run (2차)</td><td class="warn">게이트 ①이 <strong>다른 성격으로</strong> 걸렸다 — <code>W_2022</code>/N1의 G3가 <code class="num">0.000000</code>. 이 창은 <strong>G3 라벨이 0행</strong>이라 그 채널이 기울기를 한 번도 받지 않는다</td></tr>
+      <tr><td>게이트 범위 수정</td><td class="ok">게이트 ①을 <strong>그 창의 학습 그룹</strong>으로 한정했다 — 학습 라벨이 없는 채널은 어느 fold에서도 채점되지 않으므로(F7의 채점 그룹은 G1·G2) 검사에 넣으면 거짓 양성이다</td></tr>
+      <tr><td>40에폭 dry run (3차)</td><td class="ok"><strong>전 셀 통과 · code 27개</strong> — 게이트를 완화하지 않고 원형 그대로 통과시켰다</td></tr>
+    </table>
+    </div>
+    <div class="warn">
+      <strong>둘째 실패는 설계서의 한 문장이 실측으로 성립하지 않음을 드러냈다.</strong>
+      설계서 13 3.2절은 그룹을 출력 채널로 넣어도 "pooled의 성질 — <strong>학습 라벨이 없는
+      그룹도 예측이 나온다</strong> — 은 공유 몸통이 그대로 유지한다"고 적었다.
+      <strong>나오기는 나오는데 상수에 갇힌 값이다.</strong> GBM pooled는 group id가
+      <em>피처</em>라 학습된 함수가 미학습 그룹으로 일반화되지만, 출력 채널은 그 채널의 헤드
+      파라미터가 기울기를 못 받아 초기값에 머문다.
+      <strong>판정에는 닿지 않는다</strong> — <code>W_2022</code>를 쓰는 fold는 F7뿐이고
+      그 채점 그룹은 G1·G2다. <strong>설계서 0~9절은 고치지 않았고</strong> 이 관찰은
+      노트북이 표로 출력해 10절 반입 때 함께 적는다.
+    </div>
+    <div class="bad">
+      <strong>게이트 ①이 없었으면 이 결함은 조용히 지나갔다.</strong>
+      죽은 채널은 예외를 던지지 않는다 — G3 예측이 전부 <code class="num">0</code>이 되고
+      아홉 fold 중 G3가 채점되는 fold의 점수만 조용히 내려갔을 것이다.
+      더 나쁜 것은 <strong>이 실패가 간헐적</strong>이라는 점이다. 어느 채널이 먼저 음수로
+      내려가느냐는 창·arm마다 다르므로, 한 번 돌려 멀쩡했다고 다음에도 멀쩡하지 않다.
+      실제로 <code>W_2022_2023</code>/N1의 400에폭 단독 실행은 <strong>멀쩡했다</strong>.
+    </div>
+    <div class="decision">
+      <strong>시간은 등록 추정 안에 든다 — 약 1.9~2.4시간이다.</strong>
+      40에폭 dry run의 학습 48회가 <code class="num">669초</code>(최종 실행)~
+      <code class="num">816초</code>(부하가 겹친 실행)였고 10배 하면
+      <strong>1.86~2.27시간</strong>이다. 격리 벤치마크만 보면 1.56시간이지만
+      노트북이 창 여섯의 텐서 290MB를 올린 상태에서는 블록당
+      <code class="num">0.604ms</code>가 <code class="num">0.87ms</code> 안팎으로 느려진다.
+      설계서 13 3.1절의 <strong>2.0시간</strong>이 이 범위 안에 있고,
+      설계서 10 3.3절 재평가 트리거(3시간)도 아래다 — <strong>로컬 유지.</strong>
+    </div>
+    <div class="decision">
+      <strong>게이트를 느슨하게 만들어 dry run을 통과시키지 않았다.</strong> 게이트 ①은 예측이
+      쓰레기일 때 걸리도록 설계된 것이고, 4에폭 예측은 실제로 쓰레기다. 에폭을 올려
+      게이트가 <strong>본래 형태 그대로</strong> 통과하는 것을 확인하는 쪽을 골랐다.
+    </div>
+    <div class="warn">
+      <strong>배관 확인으로 F0 한 fold를 봤고, 그것으로 아무것도 바꾸지 않았다.</strong>
+      등록 하이퍼파라미터(400에폭)로 <code>N1 · W_2022_2023</code>을 돌려
+      <code class="num">F0 Δ = −0.004718</code>을 봤다. <strong>이것은 판정이 아니다</strong> —
+      아홉 fold 중 하나이고 arm 하나다. 설계서 13 7절이 "하이퍼파라미터를 fold 점수로 조정"을
+      금지하므로 <strong>이 값을 보고 τ·λ·에폭·lr 어느 것도 건드리지 않았다.</strong>
+      같은 실행에서 학습 구간 <code>total</code>이 <code class="num">0.879</code>인데 fold가
+      <code class="num">0.625</code>인 것(과적합)도 기록만 하고 손대지 않았다 —
+      설계서 13 예상 1이 "통과 확률 5분의 1 안팎"으로 이미 낮게 잡아 둔 자리다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>SCADA 보조 타깃 — 처리 넷을 코드로 고정</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>항목</th><th>처리</th><th>근거</th></tr>
+      <tr><td>시간 집계</td><td><code>hour_end = floor(t − 1초) + 1시간</code>으로 10분 6슬롯 합산</td><td>SCADA <code>kst_dtm</code>이 라벨과 같은 <strong>구간 종료</strong> 규약</td></tr>
+      <tr><td>극단 스파이크</td><td><code>|값| &gt; 10,000</code>인 셀을 <strong>결측 처리</strong>(제거 아님)</td><td>그대로 두면 시간 집계 상관이 <code class="num">0.001</code>로 무너진다</td></tr>
+      <tr><td>음수</td><td><strong>그대로 둔다</strong></td><td>vestas power의 16.75%가 음수이고 대부분 정상 소전력 소비다. 지우면 저풍속 감독 신호를 5분의 1 잃는다</td></tr>
+      <tr><td>부분 시간</td><td>6슬롯이 전부 있어야 유효</td><td>일부만 더하면 합계가 구조적으로 낮아져 보조 타깃이 조용히 편향된다</td></tr>
+      <tr><td>정규화</td><td>VESTAS <code class="num">3,600</code> kWh · UNISON <code class="num">4,200</code> kWh</td><td>라벨과 같은 capacity factor 공간 (6×3600 = 21,600 = G1 설비용량)</td></tr>
+    </table>
+    </div>
+    <p><code>power_kw10m</code>이 kWh라는 것은 명세에 없다. 게이트 ③이 그 실증(라벨과의 합계비)을
+       <strong>매 실행마다 다시 계산</strong>해 사전 등록값 G1 <code class="num">1.0117</code> ·
+       G2 <code class="num">1.0084</code> · G3 <code class="num">0.9965</code>와 견준다.</p>
+  </div>
+
+  <div class="panel">
+    <h2>구현하면서 내린 판단 셋 — 설계서를 고치지 않고 읽었다</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>자리</th><th>설계서 문구</th><th>구현이 고른 읽기</th></tr>
+      <tr>
+        <td>표⑩ 기여 비</td>
+        <td><code>λ·L_aux / L_total</code></td>
+        <td><strong>분모에 절댓값</strong>. <code>L_total = 0.5 − total</code>이라 운영 수준(<code>total ≈ 0.63</code>)에서 <strong>음수</strong>이고 학습 도중 0을 지난다 — 부호를 그대로 두면 "10% 미만" 판정이 성립하지 않는다. <strong>기준 10%는 설계서 그대로다.</strong> 발산 구간용으로 <code>λ·L_aux / (|L_total| + λ·L_aux)</code> 지분 열을 함께 남겼다</td>
+      </tr>
+      <tr>
+        <td>ε_repro</td>
+        <td>"두 번 학습해 아홉 fold 최대 절대차"</td>
+        <td><strong>다섯 arm 전부의 최대값</strong>. 후보 둘만 보면 게이트가 느슨해지는 쪽이라 보수적으로 잡았다</td>
+      </tr>
+      <tr>
+        <td>점추정 clip</td>
+        <td>"최종 출력은 <code>[0,1]</code>로 clip"</td>
+        <td><strong class="no">처음엔 손실 안에도 clip을 뒀고 그것이 틀렸다.</strong> <code>calibration.Calibration.__call__</code>의 계약(fit과 적용이 같은 함수)을 옮긴 것인데, 그쪽은 <strong>스칼라 <code>b</code> 하나의 격자 탐색이라 기울기가 아예 없다</strong>. 경사하강법에 옮기면 죽은 채널이 생긴다. 설계서 문구대로 <strong>최종 출력에만</strong> 건다</td>
+      </tr>
+    </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>검증</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>게이트</th><th>결과</th></tr>
+      <tr><td><code>python -m pytest -q</code></td><td class="ok"><strong>596 passed</strong> — 기준선 535 + <strong>신규 61</strong></td></tr>
+      <tr><td><code>scripts/check_notebook_integrity.py</code></td><td class="ok"><strong>26개 통과</strong> (실행 대기 <strong>1개</strong> — 노트북 25)</td></tr>
+      <tr><td>GitHub Actions</td><td class="warn">flagged로 404 — check run 0건이 정상. <strong>로컬이 유일한 게이트</strong></td></tr>
+      <tr><td>기존 게이트 영향</td><td class="ok"><code>outputs/oof/</code> parquet 24개는 <strong>읽기만</strong> 했다 · <code>lgbm</code>·<code>cat</code> 경로 변경 0줄</td></tr>
+    </table>
+    </div>
+    <p><code>tests/test_sequence.py</code>의 59개는 여섯 계약을 지킨다 — 손실이 공식 산식의 soft
+       판인 것(τ→0에서 <code>0.5 − total</code>), 보고 경로가 <code>metrics.py</code>의 계단인 것,
+       창별 완전 블록 수, 망 동일성(<strong>모듈 생성 순서를 뒤집으면 깨지는 것까지</strong>),
+       보조 경로 격리(<strong>주 헤드가 보조 경로를 소비하면 잡히는 것까지</strong>),
+       같은 seed·스레드에서의 비트 동일 재현. 여기에 dry run이 잡아낸 둘이 더 붙었다 —
+       <strong>죽은 채널 회귀 방지</strong>(구간 밖 예측에서 세 채널이 <strong>전부</strong>
+       기울기를 받는지)와 <strong>게이트 ① 범위</strong>(미학습 채널은 빼되 목록이 비면
+       조용히 통과하지 않는지).</p>
+    <div class="warn">
+      <code>torch</code>는 <code>requirements-ci.txt</code>에 넣지 않았다. <code>baram</code>의 다른
+      모듈은 <code>sequence.py</code>를 import하지 않으므로 torch가 없는 환경에서도 나머지 경로는
+      그대로 돌고, <code>tests/test_sequence.py</code>는 <code>importorskip</code>으로 통째로 skip된다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>다음 · 미완</h2>
+    <ul>
+      <li><strong>노트북 25 실행 — 사용자가 직접.</strong> 약 1.9~2.4시간(학습 48회).
+          <code>notebooks/pending_execution.txt</code>에 등록돼 있다.
+          <code>torch.set_num_threads(16)</code>이 첫 셀에 박혀 있으므로
+          <strong>다른 스레드 수로 돌리면 조건 A ㉯가 깨진다.</strong></li>
+      <li><strong>판정 반입</strong>(다음 블록) — 설계서 13 <strong>10절 신설</strong>. 0~9절은 고치지 않는다.</li>
+      <li><strong>발표 PDF · 2차 제출물 점검</strong>(별도 블록)</li>
+    </ul>
+    <div class="warn">
+      <strong>최종 채점 S3(<code>1511550</code>) 복귀 — 미완.</strong>
+      현재 사이트는 Public 최고점 자동 선택으로 <strong>S7(<code>1515623</code>)</strong> 상태다.
+      <strong>마지막 제출 직후 한 번</strong> 되돌린다. M13은 제출하지 않으므로
+      (설계서 13 8절) 추가 자동 선택 재발동은 없다.
+    </div>
+  </div>
+
+  <footer style="color:var(--muted);font-size:.8rem;text-align:center;margin-top:36px;">
+    BARAM 2026 · M13 노트북 25 구현 · 2026-08-11 KST
+  </footer>
+</div>
+</body>
+</html>
