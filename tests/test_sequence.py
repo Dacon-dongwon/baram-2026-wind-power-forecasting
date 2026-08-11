@@ -567,6 +567,29 @@ def testUtilisationGateCatchesADoubleDivisionByCapacity():
     assert_utilisation(collapsed, label="붕괴")
 
 
+def testUtilisationGateSkipsChannelsThatNeverReceivedGradient():
+  """학습 라벨이 0행인 그룹의 **출력 채널**은 검사 대상이 아니다.
+
+  그룹이 행 복제가 아니라 출력 채널인 구조에서 `W_2022`의 Group 3은 기울기를 한 번도
+  받지 못한다. 그 채널의 예측은 의미가 없고 동시에 어느 fold에서도 채점되지 않는다
+  (F7의 채점 그룹은 G1·G2뿐이다). 검사에 넣으면 게이트가 **거짓 양성**을 낸다.
+  """
+  frame = pd.DataFrame({
+    "kpx_group_1": np.full(20, 0.4 * CAPACITY_KWH["kpx_group_1"]),
+    "kpx_group_2": np.full(20, 0.4 * CAPACITY_KWH["kpx_group_2"]),
+    "kpx_group_3": np.zeros(20),
+  })
+  with pytest.raises(RuntimeError, match="게이트 ①"):
+    assert_utilisation(frame, label="전 그룹")
+
+  table = assert_utilisation(frame, columns=["kpx_group_1", "kpx_group_2"], label="학습 그룹만")
+  assert list(table["그룹"]) == ["kpx_group_1", "kpx_group_2"]
+
+  # 목록이 비면 조용히 통과하지 않는다 — 게이트를 무력화하는 가장 쉬운 길이다.
+  with pytest.raises(RuntimeError, match="검사할 그룹"):
+    assert_utilisation(frame, columns=[], label="빈 목록")
+
+
 def testLossHealthGateComparesGroupCountAgainstTheWindow():
   features, labels, predict = makeTinyProblem(missingGroup=2)
   run = train_arm(

@@ -908,15 +908,28 @@ def assert_runtime(*, threads=TORCH_THREADS, version=TORCH_VERSION):
   return {"threads": actualThreads, "torch": actualVersion}
 
 
-def assert_utilisation(frame, *, capacity=None, label="", bounds=UTILISATION_RANGE):
+def assert_utilisation(frame, *, columns=None, capacity=None, label="", bounds=UTILISATION_RANGE):
   """게이트 ① 단위 — arm별 평균 이용률이 `0.05`~`0.95` 밖이면 중단한다.
 
   M12 첫 실행에서 이미 정규화인 예측을 설비용량으로 한 번 더 나눠 1e-5 규모로 붕괴했고
   그때 규칙이 조용히 아무 일도 하지 않았다. 값으로 막는다 (설계서 12 10.10절).
+
+  `columns`를 주면 그 그룹만 본다. **학습 라벨이 없는 그룹의 출력 채널은 검사 대상이
+  아니다.** 그룹이 행 복제가 아니라 출력 채널인 구조에서는 그 채널이 기울기를 한 번도
+  받지 못하므로 예측이 의미를 갖지 않으며, 동시에 어느 fold에서도 채점되지 않는다
+  (`folds.scoreable_targets()`가 학습 라벨이 있는 그룹만 남긴다). `W_2022`의 Group 3이
+  정확히 그 자리이고, 대역 dry run에서 평균 이용률 `0.000000`으로 드러났다.
   """
   capacities = CAPACITY_KWH if capacity is None else capacity
+  wanted = (
+    list(frame.columns)
+    if columns is None
+    else [column for column in columns if column in frame.columns]
+  )
+  if not wanted:
+    raise RuntimeError(f"게이트 ① 단위 실패 {label}: 검사할 그룹이 하나도 없습니다")
   rows = []
-  for column in frame.columns:
+  for column in wanted:
     values = frame[column].to_numpy(dtype=float)
     rows.append({
       "그룹": column,
