@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM M13 — 설계서 13 사전 등록. 계단을 손실에 직접 넣는다</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; margin-bottom:18px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  pre { background:#0b0d11; border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; font-size:.85rem; }
+  .num { font-variant-numeric:tabular-nums; }
+  .ok { color:var(--done); }
+  .no { color:var(--bad); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>M13 시퀀스 신경망 + SCADA 보조 타깃 — <strong>사전 등록 완료</strong></h1>
+  <div class="sub">2026-08-11 KST · M13(<a href="../../../docs/design/13-sequence-net-scada.md">설계서 13</a>) · 브랜치 <code>feature/dev-dongwon05253-sequence-net-scada</code> · 마감 2026-08-14 10:00 KST(약 2일 22시간)</div>
+
+  <div class="panel">
+    <h2>이 블록이 한 것</h2>
+    <div class="decision">
+      <strong>설계서 13을 결과 이전에 커밋했다.</strong>
+      후보·조건·예상 결말·재현 게이트를 전부 못 박았고 <strong>측정은 아직 하지 않았다</strong>.
+      M12가 넘긴 문장 — "L1을 완벽히 최소화해도 계단은 안 건너온다" — 을 집행한다:
+      <strong>손실함수가 계단을 직접 겨냥할 때 계단이 움직이는가.</strong>
+    </div>
+    <div class="warn">
+      <strong>PR #20(M12)은 이 세션 시작 시점에 이미 머지돼 있었다</strong>
+      (2026-08-11 02:06 UTC · <code>origin/main</code> = <code>8f8e20e</code>).
+      직전 세션이 남긴 "M13 차단" 상태는 해제됐다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>손실 — 계단을 정확히 분해하고 매끄럽게 한다</h2>
+    <p><code>π</code>를 두 지시함수의 합으로 <strong>정확히</strong> 쪼갠 뒤 각각을 로지스틱으로 바꾼다.</p>
+<pre>π(e)   = 3·1[e ≤ 0.08] + 1·1[e ≤ 0.06]          ← metrics.py의 np.select와 값이 같다
+π_τ(e) = 3·σ((0.08 − e)/τ) + 1·σ((0.06 − e)/τ)   τ = 0.01 고정 · 어닐링 없음</pre>
+    <p><code>τ = 0.01</code>은 취향이 아니라 실측으로 골랐다. F0 통제군(보정 후) 채점행
+       <span class="num">14,531</span>개의 실제 오차 분포에서 잰 값이다.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>τ</th><th>기울기가 닿는 점수 지분</th><th>밴드 중앙의 π_τ (e = 0.03 / 0.07 / 0.12)</th></tr>
+      <tr><td class="num">0.005</td><td class="num">21.62%</td><td class="num">4.00 / 2.76 / 0.00</td></tr>
+      <tr><td class="num"><strong>0.010</strong></td><td class="num"><strong>36.24%</strong></td><td class="num"><strong>3.93 / 2.46 / 0.06</strong></td></tr>
+      <tr><td class="num">0.020</td><td class="num">66.70%</td><td class="num">3.59 / 2.24 / <span class="no">0.41</span></td></tr>
+    </table>
+    </div>
+    <p><code>τ = 0.02</code>면 0원 밴드의 대리값이 <code>0.41</code>까지 올라와 계단 대비가 무너지고,
+       <code>τ = 0.005</code>면 기울기가 닿는 점수 지분이 5분의 1로 준다.</p>
+    <div class="warn">
+      <strong>soft-FICR은 손실 전용이다.</strong> 보고·판정에 쓰는
+      <code>FICR</code>·<code>NMAE</code>·<code>total</code>은 언제나 <code>metrics.py</code>의 계단으로 낸다.
+      두 경로가 섞이면 설계서 12 10.10절의 단위 버그와 같은 종류가 되고, 게이트가 그것을 검사한다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>시퀀스 축의 근거는 취향이 아니라 데이터 구조다</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>실측</th><th>값</th></tr>
+      <tr><td>예보 발표(issue) 시각</td><td>전부 <code>13:00:00</code> KST 하나</td></tr>
+      <tr><td>train 발표 수</td><td class="num"><strong>1,096</strong> × 24시각 = 26,304 — 라벨 행 수와 정확히 일치</td></tr>
+      <tr><td>test 발표 수</td><td class="num"><strong>365</strong> × 24시각 = 8,760 — 제출 행 수와 정확히 일치</td></tr>
+      <tr><td>블록 범위</td><td>D−1 13:00 발표 → D 01:00 ~ D+1 00:00 (span 정확히 23시간)</td></tr>
+      <tr><td>잔여 행</td><td class="ok"><strong>0</strong></td></tr>
+    </table>
+    </div>
+    <p><strong>한 예보 발표가 정확히 24시간 블록 하나다.</strong> 운영 GBM은 시각마다 독립으로
+       예측해 블록 내부의 램프·지속성 구조를 <strong>구조적으로</strong> 쓸 수 없다.
+       D−1 13:00 시점에 24시간 전체 예보가 이미 손에 있으므로 인과 제약도 없다.</p>
+  </div>
+
+  <div class="panel">
+    <h2>실행처 — 설계서 11이 연 Colab 경로를 실측으로 닫는다</h2>
+    <div class="decision">
+      <strong>M13은 전부 로컬이다.</strong> 설계서 11 결정 로그 5(Colab Pro GPU)는
+      계산을 재지 않고 내린 결정이었고, 재 보니 로컬이 낫다.
+      <strong>설계서 11 파일은 고치지 않고</strong> 설계서 13에 새 결정으로 기록했다.
+    </div>
+    <div class="scroll">
+    <table>
+      <tr><th>축</th><th>로컬 CPU</th><th>Colab Pro GPU</th></tr>
+      <tr><td>48회 학습 소요</td><td class="num"><strong>약 2.0시간</strong> (창 크기 가중)</td><td>이 형상(시퀀스 24·데이터 38MB)에서 GPU 이득이 작다</td></tr>
+      <tr><td>같은 seed 두 번</td><td class="ok"><strong>절대차 0.0 (비트 동일) — 실측</strong></td><td>cuDNN 축약 순서가 실행마다 달라질 수 있다</td></tr>
+      <tr><td>재현 게이트</td><td class="ok"><code>ε_repro = 0</code>이 도달 가능</td><td>완화가 필요하고 그 오차가 조건 D에 더해진다</td></tr>
+      <tr><td>데이터 반출</td><td class="ok"><strong>불필요</strong></td><td>파생 피처 + SCADA 파생 parquet를 새로 만들어야 한다</td></tr>
+      <tr><td>환경 핀</td><td class="ok">이미 맞다 (torch 2.9.1+cpu)</td><td>재설치 + 런타임 재시작 선행</td></tr>
+    </table>
+    </div>
+    <div class="warn">
+      <strong>스레드 수가 게이트를 깬다.</strong> 같은 seed라도
+      스레드 <strong>16 vs 22</strong>가 <code class="num">3.199e-4</code> 차이를 낸다 —
+      재현 게이트 요구선 <code class="num">0.0001741</code>의 <strong>1.84배</strong>다.
+      노트북 25가 <code>torch.set_num_threads(16)</code>과 torch 버전을 게이트로 검사한다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>후보 둘 · 진단 arm 셋 — K = 2</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>arm</th><th>정의</th><th>무엇을 가르나</th></tr>
+      <tr><td><strong>N1</strong> <code>seq_soft_total</code></td><td>soft-total 손실 · 점추정 직접 출력</td><td><strong>후보</strong></td></tr>
+      <tr><td><strong>N2</strong> <code>seq_soft_total_scada</code></td><td>N1 + SCADA 보조 헤드(17채널) · λ = 0.3</td><td><strong>후보</strong> — N1과 <strong>SCADA 한 축만</strong> 다르다</td></tr>
+      <tr><td>D1 <code>seq_l1</code> (진단)</td><td>같은 망 · L1 손실만</td><td><strong>N1 − D1 = soft-FICR 손실의 순효과</strong> — 이 사이클의 중심 대비</td></tr>
+      <tr><td>D2 <code>seq_quantile_rule</code> (진단)</td><td>10분위 헤드 + M12 결정규칙</td><td>M12 C2와 직접 대응 — 분포만 바꾸면 계단을 건너나</td></tr>
+      <tr><td>D3 <code>seq_l1_bias</code> (진단)</td><td>D1 + 통제군 창별 b · <strong>학습 0회</strong></td><td>M12에서 1위였던 자리. "그냥 전역 보정만 얹으면?"</td></tr>
+    </table>
+    </div>
+    <p>진단 arm 셋은 <strong>결과와 무관하게 채택 대상이 아니며</strong> K에 들어가지 않는다.
+       M12 10.7절이 이 등록의 값을 이미 확인했다 — 가장 좋은 arm이 채택 불가로 등록한 D3였는데,
+       조건 A~G에 걸어 보니 <strong>사후 승격했더라도 기각</strong>이었다.</p>
+  </div>
+
+  <div class="panel">
+    <h2>조건 B1이 이 저장소의 진짜 병목이다</h2>
+    <p>두 사이클 여덟 arm의 성분 부호(전부 OOF 3블록 기준):</p>
+    <div class="scroll">
+    <table>
+      <tr><th>arm</th><th>Δ(1-NMAE)</th><th>Δ(FICR)</th></tr>
+      <tr><td>M5 E1 시드 평균</td><td class="num">8/9</td><td class="num">4/9</td></tr>
+      <tr><td>M5 E2 모델 평균</td><td class="num ok"><strong>9/9</strong></td><td class="num">6/9</td></tr>
+      <tr><td>M5 E3 계층 평균</td><td class="num ok"><strong>9/9</strong></td><td class="num">4/9</td></tr>
+      <tr><td>M12 C2 분위 회귀</td><td class="num ok"><strong>9/9</strong></td><td class="num">4/9</td></tr>
+      <tr><td>M12 D3 중앙값+b</td><td class="num">7/9</td><td class="num">6/9</td></tr>
+      <tr><td colspan="3" style="color:var(--muted)">나머지 셋(C1·D1·D2)은 두 성분 다 3/9 이하</td></tr>
+    </table>
+    </div>
+    <div class="bad">
+      <strong>매끄러운 성분은 세 번 9/9였고, 계단 성분은 여덟 번 중 한 번도 7/9에 닿지 못했다</strong>(최대 6/9).
+      조건 B1이 실질적으로 이 저장소의 병목이며, M13은 정확히 그것을 겨냥한다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>SCADA — 여는 것은 새 시간이 아니라 감독 해상도다</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>실측</th><th>값</th></tr>
+      <tr><td>SCADA 원자료</td><td>vestas 157,819행(12기) · unison 105,264행(5기) · 10분 · 결손 0</td></tr>
+      <tr><td>라벨이 비었는데 SCADA가 있는 시간</td><td class="num">G1 104 · G2 103 · G3 6 — 합 <strong>213시간(0.8%)</strong></td></tr>
+      <tr><td>UNISON이 덮는 시간</td><td class="num">17,544 — <strong>G3 라벨 유효 구간과 정확히 같다</strong></td></tr>
+    </table>
+    </div>
+    <p><strong>SCADA는 새 시간을 거의 열지 않는다. G3에 대해서는 0이다.</strong>
+       주는 것은 같은 시간축 위에서 감독 신호를 <strong>3채널 → 17채널</strong>로 올리는 것 하나이며,
+       기전 주장은 "더 많은 데이터"가 아니라 <strong>정규화</strong>다.
+       그래서 반증 가능하다 — 정규화가 기전이면 <strong>작은 창에서 효과가 커야 한다</strong>(예상 6).</p>
+    <div class="warn">
+      <strong>SCADA는 보조 타깃 전용이고 추론에 등장하지 않는다.</strong>
+      게이트 ④가 "보조 헤드를 떼도 주 헤드 출력이 비트 동일한가"로 검사한다 —
+      그래프에 SCADA가 없는지 묻는 검사는 항상 참이라 공허하다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>초안을 다섯 렌즈로 적대적 검증했고, 블로커 둘이 나왔다</h2>
+    <p>숫자·규약·정합·수학·구현 다섯 검토를 병렬로 돌려 지적 35건을 받고 검증 후 17건을 반영했다.
+       <strong>커밋 전에 잡지 못했으면 영구히 남았을 것들이다.</strong></p>
+    <div class="scroll">
+    <table>
+      <tr><th>등급</th><th>결함</th><th>반영</th></tr>
+      <tr><td class="no"><strong>블로커</strong></td><td><code>W_2022</code>에 Group 3 라벨이 <strong>한 행도 없다</strong> — <code>G = 3</code> 고정이면 손실이 첫 스텝부터 NaN</td><td>G를 "그 창에 채점행이 있는 그룹 수"로 정의(W_2022는 2). 게이트 ⑥ 신설</td></tr>
+      <tr><td class="no"><strong>블로커</strong></td><td>재현 게이트 합격선이 문서 안에서 <strong>두 값</strong>(0절 <code>0.0</code> vs 5.6절 <code>≤0.0001741</code>)</td><td>초안 요구선 승계 + <code>0.0</code>은 목표로 등록. 한 값으로 통일</td></tr>
+      <tr><td>major</td><td>조건 F "N1·N2 자동 통과" — <strong>틀렸다</strong>. 통제군 b가 분할마다 재fit되므로 Δ가 변한다</td><td>"자동 통과" 삭제 · 다섯 arm 전부 두 분할에서 재집계</td></tr>
+      <tr><td>major</td><td>예측 블록 조립 경계 — 걸치는 블록의 구간 밖 시각이 <strong>전 컬럼 NaN</strong>으로 조립되고 imputer가 조용히 채운다</td><td>조립 경계를 블록 경계까지 확장 · 게이트 ②에 "전 컬럼 NaN 행 0개"</td></tr>
+      <tr><td>major</td><td>아키텍처가 하나로 확정되지 않았다(임베딩 결합 지점·그룹 복제 여부·파라미터 수 불일치)</td><td>그룹을 <strong>출력 채널</strong>로 확정 → 벤치마크 망과 등록 망이 정확히 같아짐(730,755)</td></tr>
+      <tr><td>major</td><td>모듈 생성 순서 미고정 — N2가 헤드를 더 만들면 RNG가 밀려 <strong>공유 초기값이 갈린다</strong></td><td>생성 순서 고정 + 게이트 ⑤(공유 파라미터 state_dict 해시 비트 동일)</td></tr>
+      <tr><td>major</td><td>200에폭 단가로 400에폭 계획을 곱했다</td><td>등록 구성(full-batch·400에폭)으로 재측정 → <strong>2.0시간</strong></td></tr>
+      <tr><td>major</td><td>채점행 필터를 "산식이 정한다"로 적었으나 <strong>NMAE 항은 선택</strong>이고 M7이 <code>−0.004170</code>(2/9)로 이미 쟀다</td><td>선택임을 명시 · D2 pinball은 전 행(이중 절단 방지)</td></tr>
+      <tr><td>major</td><td>M5 E1 부호 <code>9/9</code>는 마지막 블록 값 — 주 판정 분할은 <code>8/9</code></td><td>8/9로 정정 · 표 전체를 3블록 기준으로 통일</td></tr>
+      <tr><td>major</td><td><code>λ = 0.3</code>에 근거가 한 줄도 없다(τ는 반 페이지)</td><td>근거 추가 + 예상 8로 "SCADA 무효"와 "λ 미달"을 가르는 반증 조건 등록</td></tr>
+      <tr><td>minor</td><td>제출 경로가 없는데 8절이 "확정 칸에 들면 제출"을 함의</td><td><strong>제출하지 않는다</strong>로 범위를 닫음(결정 로그 19)</td></tr>
+    </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>검증</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>게이트</th><th>결과</th></tr>
+      <tr><td><code>python -m pytest -q</code></td><td class="ok"><strong>535 passed</strong> (107.89s) — 기준선과 같다</td></tr>
+      <tr><td><code>scripts/check_notebook_integrity.py</code></td><td class="ok"><strong>25개 통과</strong></td></tr>
+      <tr><td>실행 대기 노트북</td><td class="ok"><strong>0건</strong></td></tr>
+      <tr><td>GitHub Actions</td><td class="warn">flagged로 404 — check run 0건이 정상. <strong>로컬이 유일한 게이트</strong></td></tr>
+    </table>
+    </div>
+    <p>이 블록은 문서만 바꿨다 — <code>src/</code>·<code>tests/</code>·<code>notebooks/</code> 변경 0줄이다.</p>
+  </div>
+
+  <div class="panel">
+    <h2>다음 · 미완</h2>
+    <ul>
+      <li><strong>노트북 25 구현</strong>(다음 블록) — <code>src/baram/sequence.py</code> 배관 + 게이트 여섯 + 대역 dry run.
+          학습 2.0시간이라 <strong>사용자가 직접 실행</strong>하고 <code>pending_execution.txt</code>에 등록한다.</li>
+      <li><strong>발표 PDF · 2차 제출물 점검</strong>(별도 블록)</li>
+    </ul>
+    <div class="warn">
+      <strong>최종 채점 S3(<code>1511550</code>) 복귀 — 미완.</strong>
+      현재 사이트는 Public 최고점 자동 선택으로 <strong>S7(<code>1515623</code>)</strong> 상태다.
+      사용자가 임의로 바꿀 수 없는 기본 동작이며 <strong>마지막 제출 직후 한 번</strong> 되돌린다.
+      M13은 제출하지 않으므로(설계서 13 8절) 추가 자동 선택 재발동은 없다.
+    </div>
+  </div>
+
+  <footer style="color:var(--muted);font-size:.8rem;text-align:center;margin-top:36px;">
+    BARAM 2026 · M13 사전 등록 · 2026-08-11 KST
+  </footer>
+</div>
+</body>
+</html>
