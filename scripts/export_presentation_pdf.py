@@ -24,7 +24,7 @@ DEFAULT_OUTPUT = REPO_ROOT / "reports" / "presentation" / "BARAM-2026-presentati
 
 SLIDE_WIDTH = "1280px"
 SLIDE_HEIGHT = "720px"
-EXPECTED_SLIDES = 21
+EXPECTED_SLIDES = 27
 
 
 def explainMissingDependency(error):
@@ -76,16 +76,28 @@ def main():
       slideCount = page.evaluate("() => document.querySelectorAll('.slide').length")
 
       # 넘침 검사 — 인쇄하면 잘리는 슬라이드가 있으면 굽기 전에 알린다.
+      #
+      # 두 가지를 따로 본다. 슬라이드 바닥을 넘는 것만 보면 **flex 칸 안에서 넘쳐
+      # 아래 형제 위에 겹쳐 그려지는 경우**를 놓친다(실제로 p22에서 각주와 겹쳤다).
+      # 그래서 자손 하나하나의 scrollHeight도 확인한다.
       overflowing = page.evaluate("""() =>
         Array.from(document.querySelectorAll('.slide')).filter(el => {
           const pad = parseFloat(getComputedStyle(el).paddingBottom);
           const top = el.getBoundingClientRect().top;
           let deep = 0;
+          let innerOverflow = false;
           el.querySelectorAll('*').forEach(child => {
             const rect = child.getBoundingClientRect();
             if (rect.height > 0) deep = Math.max(deep, rect.bottom - top);
+            // 이미지는 object-fit으로 줄어들므로 scrollHeight 비교가 의미 없다.
+            // 문턱 2px는 행간 반올림에서 나오는 잔차를 걸러내기 위한 것이다.
+            if (child.tagName !== 'IMG' && (child.scrollHeight - child.clientHeight) > 2) {
+              innerOverflow = true;
+            }
           });
-          return (el.clientHeight - pad - deep) < 0 || (el.scrollHeight - el.clientHeight) > 1;
+          return (el.clientHeight - pad - deep) < 0
+            || (el.scrollHeight - el.clientHeight) > 1
+            || innerOverflow;
         }).map(el => el.dataset.page)
       """)
 
