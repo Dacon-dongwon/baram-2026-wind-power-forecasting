@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM M14 — 손실이 지표와 갈려 있었다</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; margin-bottom:18px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  pre { background:#0b0d11; border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; font-size:.85rem; }
+  .num { font-variant-numeric:tabular-nums; }
+  .ok { color:var(--done); }
+  .no { color:var(--bad); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>M14 하이퍼파라미터 — <strong>손실이 지표와 갈려 있었다</strong></h1>
+  <div class="sub">2026-08-13 KST · M14(<a href="../../../docs/design/14-hyperparameter-search-and-final-submissions.md">설계서 14</a> <strong>신설</strong>) · 브랜치 <code>feature/dev-dongwon05253-final-submissions</code> · 마감 2026-08-14 10:00 KST</div>
+
+  <div class="panel">
+    <h2>이 블록이 한 것</h2>
+    <div class="decision">
+      <strong>이 저장소가 한 번도 열지 않은 축을 열었다 — 하이퍼파라미터다.</strong>
+      M4~M13이 피처·보정·앙상블·조건부규칙·시퀀스망을 소진하고 후보 열둘을 전부
+      기각하는 동안 <code>LIGHTGBM_PARAMS</code>는 아홉 사이클 내내 움직이지 않았다.
+      <strong>닫혀 있던 이유는 능력이 아니라 규율이었다</strong>(노트북 15 ㉔ —
+      "fold 성적에 맞추지 않는다").
+    </div>
+    <p><code>inner</code> OOF와 <code>outer</code> 예측이 이미 분리돼 있으므로
+       <strong>선택은 <code>inner</code>에서만, 판정은 <code>outer</code>에서만</strong> 하면
+       fold 오염 없이 이 축을 열 수 있다. M6가 보정 <code>b</code>에 쓴 것과 같은 배관이다.</p>
+    <p>그리고 <strong>통제군이 L2로 학습한다는 것을 이 사이클이 처음 지적했다</strong> —
+       <code>gbm.py</code>는 <code>objective</code>를 지정하지 않아 LightGBM 기본값
+       <code>regression</code>이 쓰이는데, 대회 지표 두 성분(<code>1-NMAE</code>·<code>FICR</code>)은
+       <strong>둘 다 절대오차 계열</strong>이다.</p>
+  </div>
+
+  <div class="panel">
+    <h2>1차 스크리닝 — 격자 열하나 · 창 셋 · 후보당 9회 학습</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>후보</th><th>Δ(total)</th><th>Δ(1-NMAE)</th><th>Δ(FICR)</th><th>축</th></tr>
+      <tr><td><strong>l1</strong></td><td class="num ok">+0.003187</td><td class="num">+0.002005</td><td class="num ok">+0.004369</td><td>목적함수</td></tr>
+      <tr><td>l1_n2000</td><td class="num ok">+0.003119</td><td class="num">+0.001822</td><td class="num">+0.004415</td><td>목적함수</td></tr>
+      <tr><td>mcs15</td><td class="num ok">+0.001023</td><td class="num">+0.000272</td><td class="num">+0.001775</td><td>정규화</td></tr>
+      <tr><td>leaves63</td><td class="num ok">+0.000390</td><td class="num no">−0.000355</td><td class="num">+0.001135</td><td>복잡도</td></tr>
+      <tr><td>lambda5</td><td class="num">+0.000055</td><td class="num">+0.000088</td><td class="num">+0.000021</td><td>정규화</td></tr>
+      <tr><td>huber</td><td class="num warn">0.000000</td><td class="num">0.000000</td><td class="num">0.000000</td><td><strong>퇴화</strong></td></tr>
+      <tr><td>n2000_lr02 · n1600</td><td class="num no">−0.000574 · −0.000623</td><td class="num">—</td><td class="num">—</td><td>용량</td></tr>
+      <tr><td>fair · leaves127_mcs50 · col03</td><td class="num no">−0.001520 ~ −0.001758</td><td class="num">—</td><td class="num">—</td><td>—</td></tr>
+    </table>
+    </div>
+    <p><code>l1</code>의 <code class="num">+0.003187</code>은 통제군 대비로 잰 것 중
+       <strong>보정(<code class="num">+0.024522</code>) 다음으로 크고</strong> 앙상블
+       E2(<code class="num">+0.000669</code>)의 <strong>4.8배</strong>다.
+       <code>Δ(FICR) +0.004369</code>는 설계서 10 4.2절 밴드로 <strong>"잠정"</strong> 칸이며,
+       M5 앙상블 셋은 전부 "무력" 칸이었다 — <strong>계단이 실제로 움직인 첫 후보다.</strong></p>
+    <div class="warn">
+      <strong><code>huber</code>는 지지 않았다. 재지지 못했다.</strong> 라벨이 capacity factor로
+      <code>[0,1]</code>에 정규화돼 있어 잔차가 기본 <code>alpha=0.9</code>를 넘지 않고,
+      그러면 huber는 전 구간에서 <strong>정확히 L2</strong>가 된다(구간 안에서 이차식이므로
+      gradient·hessian이 비트 단위로 같다). 세 지표가 통제군과 동일한 것이 그 증거다.
+      <strong>격자 설계의 결함으로 기록하고, 결과를 보고 고쳐 다시 돌리지는 않았다.</strong>
+    </div>
+    <p>통제군 주석의 <strong>"정규화를 우선한다"</strong>는 선험이 네 후보에서 부호와 함께
+       반증됐다 — 정규화를 풀면 양수(<code>mcs15</code>·<code>leaves63</code>), 더 걸면
+       음수(<code>col03</code>·<code>leaves127_mcs50</code>)다.</p>
+  </div>
+
+  <div class="panel">
+    <h2>2차 조합 — <strong>두 조합이 초가법이다</strong></h2>
+    <div class="scroll">
+    <table>
+      <tr><th>후보</th><th>Δ(total)</th><th>가법 예측</th><th>실측/예측</th></tr>
+      <tr><td><strong>l1_mcs15</strong></td><td class="num ok">+0.005264</td><td class="num">+0.004210</td><td class="num ok"><strong>1.25배</strong></td></tr>
+      <tr><td>l1_leaves63</td><td class="num ok">+0.004154</td><td class="num">+0.003577</td><td class="num ok">1.16배</td></tr>
+      <tr><td>l1_mcs15_leaves63</td><td class="num">+0.002983</td><td class="num">+0.004600</td><td class="num no">0.65배</td></tr>
+    </table>
+    </div>
+    <p>L1으로 목적함수를 지표에 맞춘 뒤 정규화를 풀면 이득이 더해지는 게 아니라
+       <strong>곱해진다.</strong> L2 아래에서 자유도는 조건부 <em>평균</em>을 정밀하게 맞추는 데
+       쓰이고 그 정밀함의 상당 부분은 채점되지 않는 방향으로 간다. L1 아래에서는 같은
+       자유도가 조건부 <em>중앙값</em> — <code>NMAE</code>가 실제로 재는 양 — 에 쓰인다.</p>
+    <p><strong>삼중 조합은 0.65배로 후퇴한다.</strong> 복잡도와 정규화를 동시에 풀면
+       1차의 <code>leaves127_mcs50</code>과 같은 과적합 벽에 부딪힌다.</p>
+  </div>
+
+  <div class="panel">
+    <h2>판정 — <strong class="no">셋 다 기각.</strong> 그런데 <code>l1</code>은 조건 하나만 걸렸다</h2>
+    <p>조건 A 재현 게이트 <strong class="ok">통과</strong> — 통제군을 <code>outputs/oof/</code>
+       parquet에서 읽어 노트북 19 값과 대조했고 <strong>열여덟 칸 전부 절대차
+       <code class="num">0.000e+00</code></strong>이다. 학습은 0회.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>후보</th><th>A</th><th>B1 (FICR)</th><th>B2 (1-NMAE)</th><th>C</th><th>D</th><th>E</th><th>F</th><th>G</th><th>Δ(total)</th></tr>
+      <tr><td><strong>l1</strong></td><td class="ok">통과</td><td class="ok">7/9</td><td class="ok">7/9</td><td>잠정</td><td>잠정</td><td class="no">0.0479</td><td class="ok">통과</td><td class="ok">4/6</td><td class="num ok">+0.002831</td></tr>
+      <tr><td>l1_mcs15</td><td class="ok">통과</td><td class="no">6/9</td><td class="ok">7/9</td><td>잠정</td><td>잠정</td><td class="no">0.0482</td><td class="ok">통과</td><td class="ok">4/6</td><td class="num ok">+0.003091</td></tr>
+      <tr><td>l1_leaves63</td><td class="ok">통과</td><td class="no">6/9</td><td class="ok">7/9</td><td>잠정</td><td>잠정</td><td class="no">0.0323</td><td class="ok">통과</td><td class="ok">5/6</td><td class="num ok">+0.001827</td></tr>
+    </table>
+    </div>
+    <p>M13의 N1·N2는 일곱 중 <strong>여섯</strong>에 걸렸고 통과한 것이 A·F뿐이었다.
+       <code>l1</code>은 <strong>A·B1·B2·C·F·G 여섯을 통과하고 E 하나에서만</strong> 걸렸다 —
+       이 저장소에서 가장 멀리 간 후보다.</p>
+    <div class="warn">
+      <strong>조건 E는 문턱을 못 넘었다. 그런데 아무도 못 넘었다.</strong>
+      M11이 신설한 이래 어떤 후보도 <code>0.10</code>을 넘은 적이 없고(최고는 M12의 C2
+      <code class="num">0.0818</code>), 설계서 12 5.4절이 이미 적었듯
+      <strong>현행 운영 보정 자체가 <code class="num">0.062</code>로 미달</strong>이다.
+      순증 부호는 셋 다 양수(<code>l1</code> <code class="num">+960</code>)이고 걸린 것은 비율이다.
+      <strong>그럼에도 결과 이후에 문턱을 고치지 않았다</strong> — 고치면 열세 사이클의
+      판정과 비교가 끊긴다.
+    </div>
+    <h2>전이율 — <code>inner</code>에서 짜낼수록 <code>outer</code>에서 잃는다</h2>
+    <pre>후보           inner Δ      outer Δ     전이율
+l1            +0.003187    +0.002831    0.888   ← 조합 안 함
+l1_mcs15      +0.005264    +0.003091    0.587
+l1_leaves63   +0.004154    +0.001827    0.440   ← 가장 많이 잃음</pre>
+    <p><strong>순위가 뒤집혔다.</strong> <code>inner</code>에서는
+       <code>l1_mcs15 &gt; l1_leaves63 &gt; l1</code>이었는데 <code>outer</code>에서는
+       <code>l1_mcs15 &gt; l1 &gt; l1_leaves63</code>이고,
+       <strong>전이율은 조합을 덜 한 순서와 정확히 같다.</strong>
+       설계서 07 12.2절이 <strong>세 번째로</strong> 관측됐고(보정 축 · 앙상블 축 ·
+       하이퍼파라미터 축), 3차 미세조정을 규율로 닫은 판단이 사후 정당화됐다.</p>
+  </div>
+
+  <div class="panel">
+    <h2>다섯 칸 — 전부 <strong>제출 전에</strong> 사전 등록</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>칸</th><th>파일</th><th>로컬 F0</th><th>재는 것</th><th>증폭선</th></tr>
+      <tr><td><strong>S9</strong></td><td><code>s9_lgbm_pooled_l1.csv</code></td><td class="num ok"><strong>0.636331</strong></td><td>목적함수 L1의 전이</td><td class="num">0.008493</td></tr>
+      <tr><td>S8</td><td><code>s8_cat_pooled.csv</code></td><td class="num">0.628104</td><td><code>cat_pooled</code>의 전이</td><td class="num">0.00422</td></tr>
+      <tr><td>S10</td><td><code>s10_lgbm_pooled_seed43.csv</code></td><td class="num">0.630103</td><td>Public 잡음 바닥</td><td>—</td></tr>
+      <tr><td>S11</td><td><code>s11_lgbm_pooled_seed44.csv</code></td><td class="num">0.628292</td><td>Public 잡음 바닥</td><td>—</td></tr>
+      <tr><td>S12</td><td><code>s12_lgbm_pooled_l1_mcs15.csv</code></td><td class="num">0.637778</td><td><code>inner</code> 과최적화의 전이</td><td class="num">0.009273</td></tr>
+    </table>
+    </div>
+    <p><strong>S9의 로컬 <code class="num">0.636331</code>은 이 저장소 원장에서 가장 높은
+       값이다</strong>(S3 <code class="num">0.629675</code> 대비 <code class="num">+0.006656</code>).
+       다섯 다 <code>최종 채점 선택 = False</code>이고 다섯 다
+       <code>preprocessing_sha256 = 3a2a1979…</code>로 S3와 같다 — <strong>전처리는 하나도
+       건드리지 않았고 축이 하나씩만 다르다.</strong></p>
+    <div class="decision">
+      <strong>기각인데 왜 내는가.</strong> S5·S6·S7은 <code>Δlocal</code>이 <strong>음수</strong>인데도
+      전이율 측정으로 냈다(<code class="num">−0.001493</code> · <code class="num">−0.000692</code> ·
+      <code class="num">−0.000104</code>). <strong>양수이고 부호가 7/9·7/9인 후보를 내지 않을
+      근거가 없다.</strong> 자격은 같다 — 최종 채점 후보 아님.
+    </div>
+    <div class="bad">
+      <strong>S8에서 설계서 09 4.4절 (b′)의 경고가 실제로 걸렸다.</strong> 등록된 cat 우위
+      <code class="num">+0.000294</code>는 <strong>무보정</strong> 값이었고, 보정을 얹은 F0에서는
+      <code class="num">−0.001571</code>로 <strong>부호가 뒤집혔다</strong>.
+      cat은 <code>1-NMAE</code>가 더 높은데(<code class="num">0.874872</code> vs
+      <code class="num">0.873974</code>) <code>FICR</code>에서 크게 잃는다 —
+      <strong>같은 전역 상수가 두 모델에서 같은 값어치를 갖지 않는다.</strong>
+      F0 한 fold이므로 판정이 아니라 기록이다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>게이트</h2>
+    <ul>
+      <li><code>pytest</code> <strong class="ok">597 통과</strong> (종전 596 + 새 계약 테스트 1 —
+          "<code>objective</code> 말고 다른 것이 함께 바뀌지 않았다"를 값으로 지킨다)</li>
+      <li>노트북 무결성 <strong class="ok">26개 통과</strong> · 실행 대기 <strong>0</strong></li>
+      <li>조건 A 재현 게이트 <strong class="ok">절대차 0.000e+00</strong> (18/18 비트 동일)</li>
+      <li>제출물 형식 다섯 다 통과 — <code>8,760</code>행 · 5열 · 결측 0 · 음수 0 ·
+          설비용량 초과 0 · <code>utf-8-sig</code> BOM · S3와 동일한 열 순서 · 서로 다른 <code>sha256</code></li>
+      <li>GitHub Actions는 flagged 상태라 check run 0건이 정상이다</li>
+    </ul>
+    <p><strong>통제군 상수는 건드리지 않았다.</strong> <code>LIGHTGBM_PARAMS</code>를 고치는 대신
+       <code>LIGHTGBM_L1_PARAMS</code>·<code>LIGHTGBM_L1_MCS15_PARAMS</code>를 파생 상수로 만들고
+       <code>MODEL_TYPES</code>에 항목을 더했다(<code>cat_pooled</code>를 더한 것과 같은 방식).
+       그래서 노트북 16·19~22의 아홉 fold 재현 게이트가 <strong>구조적으로</strong> 불변이다.</p>
+  </div>
+
+  <div class="panel">
+    <h2>남은 것</h2>
+    <ul>
+      <li><strong>사용자가 다섯 파일을 제출</strong> → Public 회수 → 원장·설계서 14에 반입</li>
+      <li>세 점(S3·S10·S11)이 모이면 <strong>Public 잡음 바닥의 첫 실측</strong>이 생기고,
+          그것이 S5·S6·S7의 <code>ΔPublic</code>을 해석할 분모다</li>
+      <li>최종 채점 파일 선택은 <strong>소유자가 직접 관리한다</strong>(설계서 14 결정 로그 1)</li>
+      <li>발표 PDF에 M13·M14 반입</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
