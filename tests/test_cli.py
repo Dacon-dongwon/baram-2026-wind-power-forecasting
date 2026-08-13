@@ -14,6 +14,7 @@ from baram.inference import _validate_output_paths as validateInferenceOutputPat
 from baram.inference import write_submission_after_validation
 from baram.metrics import CAPACITY_KWH
 from baram.gbm import CatBoostPooledBundle
+from baram.gbm import LIGHTGBM_L1_MCS15_PARAMS
 from baram.gbm import LIGHTGBM_L1_PARAMS
 from baram.gbm import LIGHTGBM_PARAMS
 from baram.train import DEFAULT_MODEL_TYPE
@@ -358,8 +359,10 @@ def testModelTypesGainCatPooledWithoutMovingTheDefault():
   옮기는 것이 아니다 (설계서 10 9.1절 · 설계서 14 3.2절). 기본값이 움직이면 인자 없는
   기존 실행이 조용히 다른 모델을 학습한다."""
   assert DEFAULT_MODEL_TYPE == "rf"
-  assert MODEL_TYPES == ("rf", "lgbm_pooled", "cat_pooled", "lgbm_pooled_l1")
-  assert POOLED_MODEL_TYPES == ("lgbm_pooled", "cat_pooled", "lgbm_pooled_l1")
+  assert MODEL_TYPES == (
+    "rf", "lgbm_pooled", "cat_pooled", "lgbm_pooled_l1", "lgbm_pooled_l1_mcs15")
+  assert POOLED_MODEL_TYPES == (
+    "lgbm_pooled", "cat_pooled", "lgbm_pooled_l1", "lgbm_pooled_l1_mcs15")
 
 
 def testL1VariantIsDerivedWithoutMutatingTheControlConstant():
@@ -379,6 +382,18 @@ def testL1VariantIsDerivedWithoutMutatingTheControlConstant():
   builder = POOLED_MODEL_BUILDERS["lgbm_pooled_l1"]
   assert builder.bundle_type is POOLED_MODEL_BUILDERS["lgbm_pooled"].bundle_type
   assert builder.run_params is LIGHTGBM_L1_PARAMS
+
+  # 둘째 변형은 `l1` 위에서 `min_child_samples` 하나만 더 움직인다.
+  assert LIGHTGBM_L1_MCS15_PARAMS["objective"] == "l1"
+  assert LIGHTGBM_L1_MCS15_PARAMS["min_child_samples"] == 15
+  assert LIGHTGBM_PARAMS["min_child_samples"] == 30, "통제군은 30이다"
+  onlyChild = {
+    key: value for key, value in LIGHTGBM_L1_MCS15_PARAMS.items()
+    if key != "min_child_samples"
+  }
+  assert onlyChild == {
+    key: value for key, value in LIGHTGBM_L1_PARAMS.items() if key != "min_child_samples"
+  }, "min_child_samples 말고 다른 것이 함께 바뀌었다"
 
 
 def testEveryPooledModelDrawsItsParamsFromTheBuilderTable():
