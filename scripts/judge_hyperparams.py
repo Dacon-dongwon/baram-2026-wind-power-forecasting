@@ -303,12 +303,13 @@ def main() -> None:
   foldOrder = list(FOLDS)
   foldWindow = {name: FOLDS[name].train_window for name in foldOrder}
   foldColumns = {name: scoreable_targets(labels, name) for name in foldOrder}
-  forwardWindows = {foldWindow[name] for name in foldOrder
-                    if FOLDS[name].direction == "순방향"}
+  # 조건 G는 창 여섯 전부를 센다(judge()의 주석). 방향은 표시용으로만 남긴다 —
+  # `FOLDS[...].direction`의 값은 "순방향"이 아니라 '순'·'역'이다.
+  forwardWindows = {foldWindow[name] for name in foldOrder if FOLDS[name].direction == "순"}
   appliedGrid = np.asarray(SUBMISSION_BIAS_GRIDS[APPLIED_BIAS_GRID], dtype=float)
 
   print(f"후보 {selected} · 창 {len(windowOrder)} · fold {len(foldOrder)}")
-  print(f"순방향 창: {sorted(forwardWindows)}")
+  print(f"조건 G는 창 {len(windowOrder)}개 전부를 센다 (순 fold의 창: {sorted(forwardWindows)})")
   print("통제군은 outputs/oof/ parquet — 학습 0회", flush=True)
 
   controlOuter, controlInner = loadControlPredictions(windowOrder)
