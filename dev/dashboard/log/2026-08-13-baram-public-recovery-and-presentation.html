@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BARAM 마무리 — Public 잡음 바닥과 발표 PDF</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2f3a; --text:#e6e9ef; --muted:#8b93a7; --done:#3fb950; --warn:#d29922; --accent:#58a6ff; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+  .wrap { max-width:960px; margin:0 auto; padding:36px 20px 64px; }
+  a { color:var(--accent); }
+  h1 { margin:0 0 6px; font-size:1.7rem; }
+  h2 { color:var(--accent); font-size:1.08rem; margin-top:30px; }
+  .sub { color:var(--muted); margin-bottom:24px; }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 22px; margin-bottom:18px; }
+  .decision { border-left:4px solid var(--done); background:rgba(63,185,80,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .warn { border-left:4px solid var(--warn); background:rgba(210,153,34,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .bad { border-left:4px solid var(--bad); background:rgba(248,81,73,.08); padding:12px 16px; border-radius:6px; margin:12px 0; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin:10px 0 18px; font-size:.9rem; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; }
+  th { background:#11151c; color:#c9d1d9; }
+  li { margin:6px 0; }
+  code { background:#0b0d11; padding:1px 6px; border-radius:4px; }
+  pre { background:#0b0d11; border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; font-size:.85rem; }
+  .num { font-variant-numeric:tabular-nums; }
+  .ok { color:var(--done); }
+  .no { color:var(--bad); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>마무리 블록 — <strong>Public 잡음 바닥과 발표 PDF</strong></h1>
+  <div class="sub">2026-08-13 KST · <a href="../../../docs/design/14-hyperparameter-search-and-final-submissions.md">설계서 14</a> 14·15절 신설 · 브랜치 <code>feature/dev-dongwon05253-presentation-final</code> · 마감 2026-08-14 10:00 KST</div>
+
+  <div class="panel">
+    <h2>이 블록이 한 것</h2>
+    <div class="decision">
+      <strong>다섯 제출의 Public을 회수해 원장을 닫고, 잡음 바닥을 처음 실측했다.</strong>
+      그리고 발표 자료를 M11 시점에서 <strong>M14 + Public 회수</strong>까지 끌어올려
+      PDF로 구웠다. <strong>제출은 종료됐고 이 블록에서 아무것도 다시 고르지 않았다.</strong>
+    </div>
+    <ol>
+      <li>제출 다섯(S8·S9·S10·S11·S12)의 Public을 원장 5행에 기입 — 설계서 14 <strong>14절</strong>에 표로 남김(<code>outputs/**</code>는 gitignore)</li>
+      <li><code>scripts/analyze_public_transfer.py</code> 신설 — 잡음 바닥·증폭 판정·순위 상관을 원장에서 재계산</li>
+      <li>발표 HTML 21장 → <strong>27장</strong>(M12·M13·M14 + Public 3장) · PDF export</li>
+      <li>SRP에 §5.5~§5.7 · §6.3~§6.5 신설</li>
+      <li>그림 <code>fig6_public_noise_floor.png</code> 신설 · <code>fig1</code>·<code>fig2</code> 갱신</li>
+    </ol>
+  </div>
+
+  <div class="panel">
+    <h2>회수한 Public 다섯</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>제출</th><th>dacon id</th><th class="num">Public total</th><th class="num">1-NMAE</th><th class="num">FICR</th><th>KST</th></tr>
+      <tr><td><strong>S9</strong> <code>lgbm_pooled_l1</code></td><td class="num">1528671</td><td class="num">0.6331498675</td><td class="num">0.8683973153</td><td class="num">0.3979024198</td><td>15:25:41</td></tr>
+      <tr><td><strong>S8</strong> <code>cat_pooled</code></td><td class="num">1528670</td><td class="num">0.6433288035</td><td class="num">0.8706631657</td><td class="num">0.4159944413</td><td>15:25:05</td></tr>
+      <tr><td><strong>S10</strong> seed 43</td><td class="num">1528673</td><td class="num">0.6401472793</td><td class="num">0.8696139016</td><td class="num">0.4106806571</td><td>15:26:20</td></tr>
+      <tr><td><strong>S11</strong> seed 44</td><td class="num">1528679</td><td class="num">0.6438584160</td><td class="num">0.8701221527</td><td class="num">0.4175946793</td><td>15:26:52</td></tr>
+      <tr><td><strong>S12</strong> <code>l1_mcs15</code></td><td class="num">1528684</td><td class="num">0.6334591017</td><td class="num">0.8682276246</td><td class="num">0.3986905789</td><td>15:28:56</td></tr>
+    </table>
+    </div>
+    <p>다섯 다 <code>total = (1-NMAE + FICR)/2</code>가 <code>1e-9</code> 안에서 성립(스크립트 assert). 다섯 다 <strong>제출 전에 원장 등록 완료</strong>.</p>
+  </div>
+
+  <div class="panel">
+    <h2>1. 잡음 바닥 — 시드만 바꾼 셋(S3·S10·S11 · seed 42·43·44)</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>성분</th><th class="num">seed 42</th><th class="num">seed 43</th><th class="num">seed 44</th><th class="num">표본 sd</th><th class="num">범위</th></tr>
+      <tr><td><strong>total</strong></td><td class="num">0.6408910</td><td class="num">0.6401473</td><td class="num">0.6438584</td><td class="num"><strong>0.0019635</strong></td><td class="num">0.0037111</td></tr>
+      <tr><td>1-NMAE</td><td class="num">0.8706758</td><td class="num">0.8696139</td><td class="num">0.8701222</td><td class="num">0.0005311</td><td class="num">0.0010619</td></tr>
+      <tr><td class="no">FICR</td><td class="num">0.4111061</td><td class="num">0.4106807</td><td class="num">0.4175947</td><td class="num no"><strong>0.0038748</strong></td><td class="num">0.0069140</td></tr>
+    </table>
+    </div>
+    <div class="decision">
+      <strong>사전 등록한 척도가 맞았다.</strong> 등록 <code>σ_paired = 0.00211</code>(로컬 부트스트랩 · 2026-08-07)
+      대 실측 <code>σ_seed = 0.0019635</code>(2025 Public · 오늘) — <strong>비 0.931</strong>.
+      결과를 보기 여드레 전에 로컬에서 고른 잡음 크기가 2025 실측과 7% 안에서 일치한다.
+    </div>
+    <div class="warn">
+      <strong>자유도가 2뿐이다.</strong> <code>n = 3</code>이라 sd의 95% 구간은 <code>[0.0010223, 0.0123394]</code>로 넓다.
+      "척도가 검증됐다"가 아니라 <strong>"모순되지 않는다"</strong>까지가 말할 수 있는 것이고,
+      <strong>증폭선은 실측 σ로 다시 계산하지 않았다</strong>(결정 로그 15).
+    </div>
+    <div class="bad">
+      <strong>total 분산의 97.4%가 FICR에서 온다.</strong> FICR sd가 1-NMAE sd의 <strong>7.30배</strong>다.
+      "산식의 절반이 계단"이 아니라 <strong>움직이는 절반이 계단 쪽 하나</strong>다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>2. 증폭 판정 — 여섯 건 전부, <span class="ok">증폭 0건</span></h2>
+    <p>선도 <code>Δlocal</code>도 전부 제출 이전에 등록된 값이다(설계서 09 3.2·16.2절 · 14 12절).</p>
+    <div class="scroll">
+    <table>
+      <tr><th>제출</th><th class="num">Δlocal(등록)</th><th class="num">ΔPublic</th><th class="num">Δ(FICR)</th><th class="num">|ΔP|/σ_seed</th><th class="num">증폭선</th><th class="num">선 대비</th><th>판정</th></tr>
+      <tr><td>S5 wide</td><td class="num">−0.001493</td><td class="num">−0.0025134</td><td class="num">−0.003154</td><td class="num">1.28</td><td class="num">0.00448</td><td class="num">0.56</td><td class="ok">증폭 아님</td></tr>
+      <tr><td>S6 P1c</td><td class="num">−0.000692</td><td class="num">−0.0027563</td><td class="num">−0.004905</td><td class="num">1.40</td><td class="num">0.00422</td><td class="num">0.65</td><td class="ok">증폭 아님</td></tr>
+      <tr><td>S7 P1d</td><td class="num">−0.000104</td><td class="num">+0.0001978</td><td class="num">+0.000846</td><td class="num">0.10</td><td class="num">0.00422</td><td class="num">0.05</td><td class="ok">증폭 아님</td></tr>
+      <tr><td>S8 cat</td><td class="num">+0.000294</td><td class="num">+0.0024378</td><td class="num">+0.004888</td><td class="num">1.24</td><td class="num">0.00422</td><td class="num">0.58</td><td class="ok">증폭 아님</td></tr>
+      <tr><td><strong>S9 L1</strong></td><td class="num">+0.002831</td><td class="num no"><strong>−0.0077408</strong></td><td class="num no"><strong>−0.013204</strong></td><td class="num">3.94</td><td class="num">0.008493</td><td class="num"><strong>0.91</strong></td><td class="ok">증폭 아님</td></tr>
+      <tr><td>S12 L1+mcs15</td><td class="num">+0.003091</td><td class="num no">−0.0074316</td><td class="num no">−0.012416</td><td class="num">3.79</td><td class="num">0.009273</td><td class="num">0.80</td><td class="ok">증폭 아님</td></tr>
+    </table>
+    </div>
+    <p><strong>이 저장소가 제출한 어떤 축도 2025에서 증폭되지 않았다.</strong> 설계서 09 3.2절의 둘째 갈래("로컬에서 작은 것은 2025에서도 작다")가 확정됐고, 여기에 한 줄이 붙는다 — <strong>로컬에서 큰 것도 2025에서 크지 않았다.</strong></p>
+  </div>
+
+  <div class="panel">
+    <h2>3. 시드 변경이 <span class="no">네 축 전부보다</span> 크게 움직였다</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>변경</th><th class="num">|ΔPublic|</th></tr>
+      <tr><td><strong>시드 42→44 (무효 변경)</strong></td><td class="num no"><strong>0.0029675</strong></td></tr>
+      <tr><td>피처셋 550→558</td><td class="num">0.0027563</td></tr>
+      <tr><td>보정 narrow→wide</td><td class="num">0.0025134</td></tr>
+      <tr><td>모델 lgbm→cat</td><td class="num">0.0024378</td></tr>
+      <tr><td>피처셋 550→621</td><td class="num">0.0001978</td></tr>
+    </table>
+    </div>
+    <div class="bad">
+      <strong>Public 최고점(0.6438584)은 S11 — S3와 시드 하나만 다른 제출이다.</strong>
+      S11의 로컬 F0(0.628292)은 pooled 아홉 중 <strong>여덟째</strong>다.
+      로컬에서 여덟째인 것이 Public에서 첫째다.
+    </div>
+    <div class="decision">
+      <strong>이것으로 아무것도 다시 고르지 않는다</strong>(결정 로그 14). 시드는 채택 축이 아니고,
+      Public 최고점 선택은 설계서 06 5.4절이 금지한 행동이다. 이 실측은 그 금지의
+      <strong>예외가 아니라 근거</strong>다. 가장 깨끗한 증명이 <strong>점수를 노린 칸이 아니라
+      잡음을 재려고 쓴 칸</strong>에서 나왔다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>4. 전이 반전 — 로컬 최대 이득이 Public 최저였다</h2>
+    <p>S9의 로컬 F0 <code>0.636331</code>은 원장 최고값이었고, 그 Public은 pooled 아홉 중 <strong>꼴찌</strong>다.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>L1(<code>objective="l1"</code>)</th><th class="num">Δ(FICR)</th></tr>
+      <tr><td>로컬 outer 아홉 fold</td><td class="num ok">+0.003993 (7/9 양수)</td></tr>
+      <tr><td><strong>Public</strong></td><td class="num no"><strong>−0.013204</strong></td></tr>
+    </table>
+    </div>
+    <p><strong>부호가 반대이고 크기는 3.31배다.</strong> 뒤집힌 곳이 <strong>이득이 나왔던 바로 그 성분</strong>이다. 전이 <strong>감쇠</strong>는 세 번 봤지만(전이율 0.888·0.587·0.440) <strong>반전은 처음</strong>이다.</p>
+    <div class="warn">
+      <strong>S9·S12를 묶어 읽지 않는다</strong>(결정 로그 16). 둘이 같은 부호로 선의 0.91·0.80까지 간 것은
+      눈에 띄지만 <strong>묶음 검정은 등록되지 않았다.</strong> 결과를 보고 검정을 만드는 것이 사전 등록의
+      반대말이다 — <strong>관찰로만</strong> 남긴다.
+    </div>
+    <div class="decision">
+      <strong>M14 판정(기각)은 유지한다</strong>(결정 로그 17). outer 아홉 fold에서 내린 판정을 Public이
+      뒤집지 않으며 <strong>같은 방향을 가리킨다.</strong> 단 "조건 E가 옳았음이 증명됐다"로는 읽지 않는다 —
+      E가 잡은 것은 밴드 비율이고 Public에서 진 것은 FICR이다. <strong>어긋나지 않았다</strong>까지다.
+    </div>
+    <p><strong>사전 등록이 자기 자신을 맞혔다.</strong> 11.10절이 결과 이전에 "차이는 σ_seed의 0.15배로 구분되지 않는다"고 적었고, 실측 Public <code>S12 − S9 = +0.0003092</code>는 <strong>0.157 σ_seed</strong>였다.</p>
+  </div>
+
+  <div class="panel">
+    <h2>5. local ↔ Public 순위</h2>
+    <p>열 제출이 <code>+0.0094 ~ +0.0166</code>의 좁은 띠 안에 있고, <strong>띠 밖으로 나간 둘이 L1 둘</strong>이다(S12 <code>−0.004319</code> · S9 <code>−0.003181</code>).</p>
+    <div class="scroll">
+    <table>
+      <tr><th>대상</th><th class="num">n</th><th class="num">Spearman ρ</th></tr>
+      <tr><td>열두 제출 전부</td><td class="num">12</td><td class="num">+0.287</td></tr>
+      <tr><td>pooled 아홉만</td><td class="num">9</td><td class="num">−0.700</td></tr>
+      <tr><td>pooled에서 L1 둘을 뺀 일곱</td><td class="num">7</td><td class="num">−0.393</td></tr>
+    </table>
+    </div>
+    <div class="warn">
+      <strong>−0.700을 "로컬이 반대로 예측한다"로 읽지 않는다.</strong> pooled 아홉의 Public 폭이
+      <code>0.010709 = 5.45 σ_seed</code>이고 로컬 F0은 한 fold다. 양쪽 순위가 둘 다 대체로 잡음이며
+      ρ의 부호는 안정하지 않다(L1 둘을 빼면 −0.393). 말할 수 있는 것은
+      <strong>이 군집 안에서 로컬 순위가 Public 순위에 정보를 주지 않는다</strong>까지이고,
+      그것이 M2 이래 <strong>한 fold가 아니라 아홉 fold로 판정한 이유</strong>다.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>6. 발표 자료 — 21장 → 27장</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>슬라이드</th><th>내용</th></tr>
+      <tr><td><strong>15 (신규)</strong></td><td>M12 조건부 결정규칙 — 이분산은 순손해였다(<code>C1−D1 = −0.012457</code> · <code>corr(σ̂, 발전량) = −0.791</code>)</td></tr>
+      <tr><td><strong>16 (신규)</strong></td><td>M13 시퀀스망 — 계단을 겨냥한 손실은 계단을 실제로 움직였다(<code>Δ(FICR) +0.020582</code> = σ_seed의 11.8배)</td></tr>
+      <tr><td><strong>17 (신규)</strong></td><td>M14 하이퍼파라미터 — 규율로 닫힌 축 · 손실이 지표와 갈려 있었다</td></tr>
+      <tr><td><strong>20 (신규)</strong></td><td>Public 잡음 바닥 실측 + <code>fig6</code></td></tr>
+      <tr><td><strong>21 (신규)</strong></td><td>Public 최고점은 아무것도 바꾸지 않은 제출이 받았다</td></tr>
+      <tr><td><strong>22 (신규)</strong></td><td>전이 반전 — 로컬 최대가 Public 최저</td></tr>
+      <tr><td>2 · 10 · 11 · 19 · 23~27</td><td>후보 여덟→열다섯 · 최종 채점 자동 이동 경고 · 테스트 597 · 한계·결론·Q&amp;A 갱신</td></tr>
+    </table>
+    </div>
+    <div class="decision">
+      <strong>넘침 검사를 보강했다.</strong> 기존 검사는 슬라이드 바닥만 봐서 <strong>flex 칸 안에서 넘쳐
+      아래 형제 위에 겹쳐 그려지는 경우</strong>를 놓쳤다(p22에서 각주와 실제로 겹쳤다).
+      자손별 <code>scrollHeight</code>도 보도록 고쳤고, 그 김에 <strong>기존에 통째로 잘려 있던
+      p4의 캡션</strong>도 드러나 함께 고쳤다.
+    </div>
+    <p><code>l1</code>이 Consolas·고딕에서 <strong>"11"로 읽히는</strong> 문제를 발견해 표기를 <code>L1</code>으로 통일했다(실제 리터럴 <code>objective = "l1"</code>은 슬라이드 17에 한 번 인용).</p>
+  </div>
+
+  <div class="panel">
+    <h2>지킨 선</h2>
+    <ul>
+      <li>Public으로 후보·기준선·증폭선·문턱을 <strong>하나도 다시 고르지 않았다</strong></li>
+      <li>S9와 S12의 ΔPublic 우열로 판정하지 않았다 — 로컬에서 이미 구분 안 되는 크기다</li>
+      <li>조건 E 문턱(0.10)을 <strong>결과 이후에 고치지 않았다.</strong> 판정은 기각 그대로</li>
+      <li>기각을 실패로 적지 않았다 — 발표 슬라이드의 기존 태도를 유지했다</li>
+      <li>설계서 14의 <strong>4~13절은 한 글자도 고치지 않고</strong> 14·15절을 새로 붙였다</li>
+      <li><code>outputs/**</code>는 gitignore이므로 원장 내용을 설계서 14 14.1절에 <strong>표로</strong> 남겼다</li>
+    </ul>
+  </div>
+
+  <div class="panel">
+    <h2>검증</h2>
+    <pre>python -m pytest -q                      → 597 passed (182.20s)
+python scripts/check_notebook_integrity.py → 통과 26개 · 실행 대기 0
+python scripts/analyze_public_transfer.py  → 증폭 0/6
+python scripts/make_srp_figures.py         → 그림 6장
+python scripts/export_presentation_pdf.py  → 27장 · 넘치는 슬라이드 없음</pre>
+    <p class="sub">GitHub Actions는 flagged 상태라 404가 정상이며 CI를 기다리지 않는다.
+    PDF는 <code>.gitignore:56</code>으로 커밋하지 않는다 — 정본은 HTML이고 export 스크립트가 재현 경로다.</p>
+  </div>
+
+  <div class="panel">
+    <h2>남은 것 — 소유자 확인 사항</h2>
+    <div class="bad">
+      <strong>최종 채점 파일 자동 이동 점검.</strong> 대회는 Public 최고점을 자동 선택하고,
+      설계서 09 16.6절에서 S7로 한 번 옮겨간 전례가 있다. 지금 Public 최고점은
+      <strong>S11(0.6438584)</strong>로 S3(0.6408910)보다 <code>+0.0029675</code> 높다 —
+      <strong>같은 자동 이동이 재발했을 수 있으니 대회 사이트에서 확인해야 한다.</strong>
+      원장의 <code>최종 채점 선택 = True</code>는 <strong>S3 하나</strong>이고 신규 다섯은 전부 False다.
+      <strong>선택 자체는 소유자 소관이며 이 블록은 건드리지 않았다</strong>(결정 로그 19).
+    </div>
+    <ul>
+      <li>발표 PDF <code>reports/presentation/BARAM-2026-presentation.pdf</code> 육안 확인(27장)</li>
+      <li>마감 <strong>2026-08-14 10:00 KST</strong></li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
