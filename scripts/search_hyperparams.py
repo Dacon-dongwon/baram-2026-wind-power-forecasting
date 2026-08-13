@@ -77,6 +77,14 @@ CANDIDATES: dict[str, dict] = {
   "mcs15": {"min_child_samples": 15},
   "col03": {"colsample_bytree": 0.3},
   "lambda5": {"reg_lambda": 5.0},
+  # --- 2차: 이긴 축만 조합한다 (설계서 14 3절이 등록한 절차) -------------------------
+  # 1차에서 양수였던 축은 셋 — 목적함수(`l1` +0.003187) · 정규화 약화(`mcs15` +0.001023)
+  # · 복잡도(`leaves63` +0.000390). 용량 축은 셋 다 음수라 조합에 넣지 않는다.
+  # 성분이 갈린다는 것이 조합의 근거다 — `l1`은 1-NMAE·FICR 둘 다 양수인데
+  # `mcs15`·`leaves63`은 FICR 쪽이다.
+  "l1_mcs15": {"objective": "l1", "min_child_samples": 15},
+  "l1_leaves63": {"objective": "l1", "num_leaves": 63},
+  "l1_mcs15_leaves63": {"objective": "l1", "min_child_samples": 15, "num_leaves": 63},
 }
 
 
