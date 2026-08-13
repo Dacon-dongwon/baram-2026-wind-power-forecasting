@@ -223,7 +223,14 @@ def main() -> None:
     "control_params": {k: v for k, v in LIGHTGBM_PARAMS.items()},
     "results": results, "ranking": ordered,
   }, ensure_ascii=False, indent=2), encoding="utf-8")
-  print(f"\n결과 : {outPath.relative_to(projectRoot).as_posix()}")
+  # `--out`으로 받은 상대 경로는 projectRoot 밖일 수 있다. 표시 때문에 예외를 내지
+  # 않는다 — 결과 파일은 이미 쓰였고, 여기서 터지면 마지막 줄만 잃는 게 아니라
+  # 종료 코드가 실패로 바뀐다.
+  try:
+    shown = outPath.resolve().relative_to(projectRoot).as_posix()
+  except ValueError:
+    shown = str(outPath)
+  print(f"\n결과 : {shown}")
 
 
 if __name__ == "__main__":
