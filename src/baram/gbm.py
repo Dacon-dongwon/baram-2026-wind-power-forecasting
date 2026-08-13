@@ -39,6 +39,22 @@ LIGHTGBM_PARAMS = {
   "verbose": -1,
 }
 
+# M14가 연 유일한 변형. **`LIGHTGBM_PARAMS`를 고치지 않고 파생 상수를 새로 만든다** —
+# 통제군의 아홉 fold 값은 노트북 16·19~22가 비트 동일로 재현하는 계약이고, 원본을
+# 건드리면 그 게이트가 전부 깨진다(설계서 14 3.2절).
+#
+# 바뀌는 것은 `objective` 하나다. 대회 지표 두 성분이 모두 절대오차 계열인데 LightGBM
+# 기본값은 `regression`(L2)이라 손실과 지표가 갈려 있었다. 아홉 fold에서
+# `Δ(total) +0.002831`(부호 `7/9`·`7/9`)이고, **판정은 조건 E 미달로 기각**이다
+# (설계서 14 11절). 이 상수는 채택된 운영 조합이 아니라 S9 제출물을 만드는 경로다.
+LIGHTGBM_L1_PARAMS = {**LIGHTGBM_PARAMS, "objective": "l1"}
+
+# 같은 사이클의 둘째 변형. `l1` 위에서 정규화를 푼 조합이며 아홉 fold `Δ(total)`은
+# `+0.003091`로 셋 중 가장 크지만 조건 B1이 `6/9`라 **기각**이다(설계서 14 11.1절).
+# S12가 재는 것은 점수가 아니라 전이다 — `inner`에서 더 짜낸 쪽(`0.587`)이 덜 짜낸
+# `l1`(`0.888`)보다 Public에서도 잃는지 본다(설계서 14 11.4절).
+LIGHTGBM_L1_MCS15_PARAMS = {**LIGHTGBM_L1_PARAMS, "min_child_samples": 15}
+
 CATBOOST_PARAMS = {
   "iterations": 1500,
   "learning_rate": 0.03,
@@ -74,6 +90,24 @@ def make_lightgbm(**overrides):
   from lightgbm import LGBMRegressor
 
   return LGBMRegressor(**{**LIGHTGBM_PARAMS, **overrides})
+
+
+def make_lightgbm_l1(**overrides):
+  """`objective="l1"` LightGBM 팩토리 (M14 · 설계서 14).
+
+  `make_lightgbm()`과 같은 인자 이름(`random_state`)으로 부를 수 있어야 `train.py`가
+  두 갈래를 한 표로 다룰 수 있다. 기본값만 다른 형제 함수다.
+  """
+  from lightgbm import LGBMRegressor
+
+  return LGBMRegressor(**{**LIGHTGBM_L1_PARAMS, **overrides})
+
+
+def make_lightgbm_l1_mcs15(**overrides):
+  """`objective="l1"` + `min_child_samples=15` 팩토리 (M14 · 설계서 14 11.1절)."""
+  from lightgbm import LGBMRegressor
+
+  return LGBMRegressor(**{**LIGHTGBM_L1_MCS15_PARAMS, **overrides})
 
 
 def make_catboost(**overrides):
@@ -513,12 +547,16 @@ __all__ = [
   "CATBOOST_SEED_KEY",
   "GROUP_ID_COLUMN",
   "GROUP_ID_VALUES",
+  "LIGHTGBM_L1_MCS15_PARAMS",
+  "LIGHTGBM_L1_PARAMS",
   "LIGHTGBM_PARAMS",
   "CatBoostPooledBundle",
   "PooledBundle",
   "PooledRun",
   "make_catboost",
   "make_lightgbm",
+  "make_lightgbm_l1",
+  "make_lightgbm_l1_mcs15",
   "predict_pooled_bundle",
   "run_window_pooled",
   "train_pooled_bundle",
