@@ -24,11 +24,13 @@ from baram.feature_config import DEFAULT_FEATURE_SET, FEATURE_SETS, resolve_feat
 from baram.feature_pipeline import build_train_features
 from baram.features.turbine_metadata import load_turbine_locations
 from baram.gbm import CATBOOST_RUN_PARAMS
+from baram.gbm import LIGHTGBM_L1_PARAMS
 from baram.gbm import LIGHTGBM_PARAMS
 from baram.gbm import CatBoostPooledBundle
 from baram.gbm import PooledBundle
 from baram.gbm import make_catboost
 from baram.gbm import make_lightgbm
+from baram.gbm import make_lightgbm_l1
 from baram.gbm import train_pooled_bundle
 from baram.registry import (
   append_run_registry_entry,
@@ -51,7 +53,13 @@ from baram.reproducibility import BaselineRunConfig
 MODEL_TYPE_RF = "rf"
 MODEL_TYPE_LGBM_POOLED = "lgbm_pooled"
 MODEL_TYPE_CAT_POOLED = "cat_pooled"
-MODEL_TYPES = (MODEL_TYPE_RF, MODEL_TYPE_LGBM_POOLED, MODEL_TYPE_CAT_POOLED)
+# M14의 `objective="l1"` 변형 (설계서 14). `lgbm_pooled`와 **다른 항목**으로 두는 것이
+# 요점이다 — 같은 이름 아래 파라미터를 바꾸면 registry의 과거 행이 가리키는 모델이
+# 조용히 달라지고, 노트북 16·19~22의 재현 게이트가 무엇을 재는지도 갈린다.
+MODEL_TYPE_LGBM_POOLED_L1 = "lgbm_pooled_l1"
+MODEL_TYPES = (
+  MODEL_TYPE_RF, MODEL_TYPE_LGBM_POOLED, MODEL_TYPE_CAT_POOLED, MODEL_TYPE_LGBM_POOLED_L1
+)
 DEFAULT_MODEL_TYPE = MODEL_TYPE_RF
 
 class PooledModelBuilder(NamedTuple):
@@ -89,6 +97,12 @@ POOLED_MODEL_BUILDERS = {
   ),
   MODEL_TYPE_CAT_POOLED: PooledModelBuilder(
     make_catboost, CatBoostPooledBundle, "CATBOOST_PARAMS", CATBOOST_RUN_PARAMS
+  ),
+  # bundle 클래스는 `PooledBundle` 그대로다 — 안에 든 것이 `LGBMRegressor`이므로
+  # `inference._predict_with_bundle()`의 분기가 `lgbm_pooled`와 같은 경로를 탄다.
+  # 갈리는 것은 estimator 팩토리와 registry에 적히는 `model_type`뿐이다.
+  MODEL_TYPE_LGBM_POOLED_L1: PooledModelBuilder(
+    make_lightgbm_l1, PooledBundle, "LIGHTGBM_L1_PARAMS", LIGHTGBM_L1_PARAMS
   ),
 }
 POOLED_MODEL_TYPES = tuple(POOLED_MODEL_BUILDERS)
